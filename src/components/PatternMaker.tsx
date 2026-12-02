@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { exportPatternPng, downloadBlob } from '../lib/exportPng'
 import { cropPixels, loadImageFile, type CropRect } from '../lib/loadImage'
 import { palette } from '../lib/palette'
-import { gridSize, boardsNeeded, type PatternOptions } from '../lib/pattern'
+import { BOARD_MARGIN, gridSize, boardsNeeded, type PatternOptions } from '../lib/pattern'
 import { makePattern } from '../lib/patternClient'
 import type { RunResult } from '../lib/runPattern'
 import { SETTINGS, approxCm } from '../lib/settings'
@@ -112,7 +112,7 @@ export function PatternMaker({ active }: { active: boolean }) {
     setError('')
     try {
       const pixels = cropPixels(source.canvas, crop)
-      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim }
+      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0 }
       const ownedNow = readOwned()
       setOwned(ownedNow)
       const result = await makePattern(pixels, options, [...ownedNow])
@@ -363,9 +363,17 @@ export function PatternMaker({ active }: { active: boolean }) {
             </label>
           )}
           <p className="size-info">
-            <b>{cols}×{rows}칸</b> · 약 {approxCm(cols)}×{approxCm(rows)}cm · {boardCells}칸 판 <b>{boards.total}장</b>
+            {sizeKey === 'board' ? (
+              <>
+                <b>{boardCells}×{boardCells}칸 판 1장</b> · 약 {approxCm(boardCells)}cm · 그림은 가운데에 최대 {boardCells - 2 * BOARD_MARGIN}칸, 사방 {BOARD_MARGIN}칸 여백
+              </>
+            ) : (
+              <>
+                <b>{cols}×{rows}칸</b> · 약 {approxCm(cols)}×{approxCm(rows)}cm · {boardCells}칸 판 <b>{boards.total}장</b>
+              </>
+            )}
           </p>
-          {removeBg && <p className="hint">배경을 지우면 남는 여백을 잘라 그림에 칸을 다 써요. 그래서 짧은 변 칸 수가 조금 달라질 수 있어요.</p>}
+          {removeBg && sizeKey !== 'board' && <p className="hint">배경을 지우면 남는 여백을 잘라 그림에 칸을 다 써요. 그래서 짧은 변 칸 수가 조금 달라질 수 있어요.</p>}
         </section>
 
         <section className="step">

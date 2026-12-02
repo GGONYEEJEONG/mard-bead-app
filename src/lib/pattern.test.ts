@@ -16,6 +16,8 @@ import {
   reduceColors,
   removeBackground,
   removeLightRim,
+  trimEmptyCells,
+  centerOnBoard,
   trimTransparent,
   unpackRgb,
   type RgbaImage,
@@ -261,5 +263,17 @@ describe('흰 테두리 · 여백', () => {
     expect(alphaAt(t, 1, 1)).toBe(0)
     const full = fake(['RR', 'RR'], { R })
     expect(trimTransparent(full)).toBe(full)
+  })
+})
+
+describe('판 맞춤', () => {
+  const E = EMPTY
+  it('바깥 빈 줄·열을 잘라 낸다', () => {
+    const t = trimEmptyCells(Int32Array.from([E, E, E, E, 5, E, E, 6, 7]), 3, 3)
+    expect([t.cols, t.rows, ...t.cells]).toEqual([2, 2, 5, E, 6, 7])
+  })
+  it('판 가운데에 놓는다', () => {
+    const out = centerOnBoard(Int32Array.from([1, 2]), 2, 1, 4, 3)
+    expect([...out]).toEqual([E, E, E, E, E, 1, 2, E, E, E, E, E])
   })
 })
