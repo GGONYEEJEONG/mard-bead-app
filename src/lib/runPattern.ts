@@ -1,0 +1,82 @@
+/**
+ * 사진 한 장 → '내 색 도안'과 '추천 색 도안'을 한 번에 만든다. Worker와 테스트에서 같이 쓴다.
+ * 결과의 색은 전체 팔레트(colors) 위치로 맞춰 돌려준다.
+ */
+import { toLabPalette, type Rgb } from './color'
+import {
+  EMPTY,
+  buildPattern,
+  downsample,
+  downsampleDominant,
+  gridSize,
+  removeBackground,
+  type LoneCell,
+  type PatternOptions,
+  type RgbaImage,
+} from './pattern'
+
+export interface PaletteColor {
+  code: string
+  rgb: Rgb
+}
+
+export interface PatternData {
+  /** 칸마다 전체 팔레트 위치(EMPTY=빈칸) */
+  cells: Int16Array
+  /** 전체 팔레트 위치별 개수 */
+  counts: Int32Array
+  total: number
+  cleaned: number
+  /** 손볼 곳(남은 외톨이), color는 전체 팔레트 위치 */
+  lone: LoneCell[]
+}
+
+export interface RunResult {
+  cols: number
+  rows: number
+  /** 보유 색이 없으면 null */
+  mine: PatternData | null
+  recommended: PatternData
+  /** 배경 지우기로 지운 픽셀 비율(0~1) */
+  removedRatio: number
+  ms: number
+}
+
+const labCache = new WeakMap<readonly PaletteColor[], ReturnType<typeof toLabPalette>>()
+
+export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonly PaletteColor[], ownedCodes: ReadonlySet<string>): RunResult {
+  const t0 = performance.now()
+  let full = labCache.get(colors)
+  if (!full) {
+    full = toLabPalette(colors)
+    labCache.set(colors, full)
+  }
+  let src = img
+  let removed = 0
+  if (opts.removeBg) {
+    const r = removeBackground(img, opts.bgTolerance)
+    src = r.image
+    removed = r.removed
+  }
+  const [cols, rows] = gridSize(img.width, img.height, opts.longSide)
+  const cells = opts.sampling === 'dominant' ? downsampleDominant(src, cols, rows) : downsample(src, cols, rows)
+
+  const toGlobal = (map: number[], res: ReturnType<typeof buildPattern>): PatternData => {
+    const g = new Int16Array(res.cells.length)
+    for (let i = 0; i < g.length; i++) g[i] = res.cells[i] === EMPTY ? EMPTY : map[res.cells[i]]
+    const counts = new Int32Array(colors.length)
+    res.counts.forEach((n, i) => { if (n) counts[map[i]] += n })
+    return { cells: g, counts, total: res.total, cleaned: res.cleaned, lone: res.lone.map((l) => ({ ...l, color: map[l.color] })) }
+  }
+
+  const fullMap = full.map((_, i) => i)
+  const recommended = toGlobal(fullMap, buildPattern(cells, cols, rows, full, opts))
+
+  const ownedMap: number[] = []
+  colors.forEach((c, i) => { if (ownedCodes.has(c.code)) ownedMap.push(i) })
+  const mine = ownedMap.length
+    ? toGlobal(ownedMap, buildPattern(cells, cols, rows, ownedMap.map((i) => full[i]), opts))
+    : null
+
+  return { cols, rows, mine, recommended, removedRatio: removed / Math.max(1, img.width * img.height), ms: performance.now() - t0 }
+}

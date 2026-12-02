@@ -1,0 +1,159 @@
+/** 도안 격자 그리기(화면·PNG 저장 공용). 10칸마다 굵은 선, 판 경계 점선, 칸에 색번호, 가장자리에 10칸 눈금. */
+import { EMPTY } from './pattern'
+
+export interface DrawColor {
+  code: string
+  hex: string
+  rgb: readonly [number, number, number]
+}
+
+export interface DrawOptions {
+  cols: number
+  rows: number
+  cells: Int16Array
+  colors: readonly DrawColor[]
+  cellPx: number
+  boardCells: number
+  /** 전체 팔레트 위치 → 표시할 '없는 색'(빨간 표시) 여부 */
+  missing?: (colorIndex: number) => boolean
+  showCodes: boolean
+}
+
+/** 눈금 여백(칸 1.4개) */
+export function marginPx(cellPx: number): number {
+  return Math.round(cellPx * 1.4)
+}
+
+export function patternCanvasSize(o: Pick<DrawOptions, 'cols' | 'rows' | 'cellPx'>): [number, number] {
+  const m = marginPx(o.cellPx)
+  return [o.cols * o.cellPx + m * 2, o.rows * o.cellPx + m * 2]
+}
+
+/** 캔버스 한 변 최대(휴대폰 메모리 한도 안쪽) */
+export const MAX_CANVAS_SIDE = 4096
+
+/** 화면용 칸 크기: 확대해서 색번호를 읽을 수 있게 하되 캔버스 한도 안에서. */
+export function pickCellPx(cols: number, rows: number, preferred = 28): number {
+  const longSide = Math.max(cols, rows) + 2.8
+  return Math.max(6, Math.min(preferred, Math.floor(MAX_CANVAS_SIDE / longSide)))
+}
+
+function isLight([r, g, b]: readonly number[]): boolean {
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150
+}
+
+export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offsetX = 0, offsetY = 0) {
+  const { cols, rows, cells, colors, cellPx: s, boardCells } = o
+  const m = marginPx(s)
+  const ox = offsetX + m
+  const oy = offsetY + m
+  const W = cols * s
+  const H = rows * s
+
+  ctx.save()
+  // 빈칸 바탕
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(ox, oy, W, H)
+  ctx.fillStyle = '#e9e4dc'
+  const dot = Math.max(1, s * 0.12)
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++)
+      if (cells[r * cols + c] === EMPTY) {
+        ctx.beginPath()
+        ctx.arc(ox + c * s + s / 2, oy + r * s + s / 2, dot, 0, Math.PI * 2)
+        ctx.fill()
+      }
+
+  // 칸 색
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = cells[r * cols + c]
+      if (v === EMPTY) continue
+      ctx.fillStyle = colors[v].hex
+      ctx.fillRect(ox + c * s, oy + r * s, s, s)
+    }
+  }
+
+  // 없는 색: 오른쪽 위 빨간 삼각형
+  if (o.missing) {
+    ctx.fillStyle = '#e11d48'
+    const t = Math.max(3, s * 0.4)
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const v = cells[r * cols + c]
+        if (v === EMPTY || !o.missing(v)) continue
+        const x = ox + (c + 1) * s, y = oy + r * s
+        ctx.beginPath()
+        ctx.moveTo(x - t, y)
+        ctx.lineTo(x, y)
+        ctx.lineTo(x, y + t)
+        ctx.closePath()
+        ctx.fill()
+      }
+  }
+
+  // 색번호
+  if (o.showCodes && s >= 14) {
+    ctx.font = `700 ${Math.round(s * 0.36)}px ui-sans-serif, system-ui, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const v = cells[r * cols + c]
+        if (v === EMPTY) continue
+        ctx.fillStyle = isLight(colors[v].rgb) ? 'rgba(0,0,0,.78)' : 'rgba(255,255,255,.9)'
+        ctx.fillText(colors[v].code, ox + c * s + s / 2, oy + r * s + s / 2 + 0.5)
+      }
+  }
+
+  // 칸 선
+  ctx.lineWidth = 1
+  ctx.strokeStyle = 'rgba(0,0,0,.14)'
+  ctx.beginPath()
+  for (let c = 1; c < cols; c++) if (c % 10) { ctx.moveTo(ox + c * s + 0.5, oy); ctx.lineTo(ox + c * s + 0.5, oy + H) }
+  for (let r = 1; r < rows; r++) if (r % 10) { ctx.moveTo(ox, oy + r * s + 0.5); ctx.lineTo(ox + W, oy + r * s + 0.5) }
+  ctx.stroke()
+
+  // 10칸 굵은 선
+  ctx.lineWidth = Math.max(1.5, s * 0.08)
+  ctx.strokeStyle = 'rgba(0,0,0,.6)'
+  ctx.beginPath()
+  for (let c = 10; c < cols; c += 10) { ctx.moveTo(ox + c * s, oy); ctx.lineTo(ox + c * s, oy + H) }
+  for (let r = 10; r < rows; r += 10) { ctx.moveTo(ox, oy + r * s); ctx.lineTo(ox + W, oy + r * s) }
+  ctx.stroke()
+
+  // 판 경계 점선
+  if (boardCells > 0 && (cols > boardCells || rows > boardCells)) {
+    ctx.lineWidth = Math.max(2, s * 0.14)
+    ctx.strokeStyle = '#2563eb'
+    ctx.setLineDash([s * 0.6, s * 0.4])
+    ctx.beginPath()
+    for (let c = boardCells; c < cols; c += boardCells) { ctx.moveTo(ox + c * s, oy - m * 0.5); ctx.lineTo(ox + c * s, oy + H + m * 0.5) }
+    for (let r = boardCells; r < rows; r += boardCells) { ctx.moveTo(ox - m * 0.5, oy + r * s); ctx.lineTo(ox + W + m * 0.5, oy + r * s) }
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+
+  // 바깥 테두리
+  ctx.lineWidth = Math.max(1.5, s * 0.08)
+  ctx.strokeStyle = 'rgba(0,0,0,.75)'
+  ctx.strokeRect(ox, oy, W, H)
+
+  // 눈금(1, 10, 20, …)
+  ctx.fillStyle = '#57534e'
+  ctx.font = `600 ${Math.max(9, Math.round(s * 0.5))}px ui-sans-serif, system-ui, sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const ticks = (n: number) => [1, ...Array.from({ length: Math.floor(n / 10) }, (_, i) => (i + 1) * 10)].filter((v) => v <= n)
+  for (const c of ticks(cols)) {
+    const x = ox + (c - 0.5) * s
+    ctx.fillText(String(c), x, oy - m / 2)
+    ctx.fillText(String(c), x, oy + H + m / 2)
+  }
+  for (const r of ticks(rows)) {
+    const y = oy + (r - 0.5) * s
+    ctx.fillText(String(r), ox - m / 2, y)
+    ctx.fillText(String(r), ox + W + m / 2, y)
+  }
+  ctx.restore()
+}

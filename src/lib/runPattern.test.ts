@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { EMPTY, type PatternOptions } from './pattern'
+import { runPattern } from './runPattern'
+import { summarize } from './summary'
+import { palette } from './palette'
+
+const opts: PatternOptions = { longSide: 4, maxColors: 0, cleanLone: true, removeBg: true, bgTolerance: 10, sampling: 'average' }
+
+/** 8×8: 검정 배경 + 가운데 4×4 빨강(왼쪽)·파랑(오른쪽) */
+function sample() {
+  const w = 8, h = 8
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4
+      const inside = x >= 2 && x < 6 && y >= 2 && y < 6
+      const rgb = !inside ? [0, 0, 0] : x < 4 ? [230, 40, 40] : [40, 80, 220]
+      data.set([...rgb, 255], p)
+    }
+  return { width: w, height: h, data }
+}
+
+describe('runPattern', () => {
+  it('내 색·추천 색 두 도안을 만들고, 보유 색이 없으면 내 색 도안은 null', () => {
+    const r = runPattern(sample(), opts, palette.colors, new Set())
+    expect(r.cols).toBe(4)
+    expect(r.rows).toBe(4)
+    expect(r.mine).toBeNull()
+    expect(r.recommended.total).toBe(4) // 가운데 2×2칸, 배경은 빈칸
+    expect(r.recommended.cells[0]).toBe(EMPTY)
+    expect(r.removedRatio).toBeCloseTo(48 / 64)
+  })
+  it('내 색 도안은 보유 색만 쓰고, 색 위치는 전체 팔레트 기준', () => {
+    const r = runPattern(sample(), opts, palette.colors, new Set(['H1', 'H7']))
+    const used = new Set([...r.mine!.cells].filter((v) => v !== EMPTY).map((v) => palette.colors[v].code))
+    for (const c of used) expect(['H1', 'H7']).toContain(c)
+    const s = summarize(r.recommended, r.cols, r.rows, palette.colors, new Set(['H1', 'H7']))
+    expect(s.total).toBe(4)
+    expect(s.missing.length).toBe(s.used.length) // 빨강·파랑은 보유하지 않음
+    expect(s.boards.total).toBe(1)
+    expect(s.widthCm).toBe('1.0')
+  })
+})

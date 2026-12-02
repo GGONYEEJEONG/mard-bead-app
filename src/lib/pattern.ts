@@ -1,0 +1,354 @@
+/**
+ * 도안 엔진: 배경 지우기 → 칸으로 줄이기 → 색 맞추기 → 색 수 줄이기 → 외톨이 정리 → 개수 세기.
+ * 화면 코드와 분리된 순수 함수. Web Worker에서 돌린다. 계열·색 수는 입력 팔레트에서만 읽는다.
+ */
+import { createMatcher, deltaE2000, rgbToLab, type Lab, type LabColor, type Rgb } from './color'
+
+/** 캔버스 ImageData와 같은 모양(RGBA 한 줄씩). */
+export interface RgbaImage {
+  width: number
+  height: number
+  data: Uint8ClampedArray
+}
+
+/** 이 값 이상이면 불투명 픽셀로 본다. */
+export const OPAQUE_ALPHA = 128
+/** 빈칸 표시 */
+export const EMPTY = -1
+
+// ───────────────────────── 크기 ─────────────────────────
+
+/** 긴 변 칸 수 → [가로, 세로] 칸. 짧은 변은 사진 비율대로(최소 1칸). */
+export function gridSize(imgW: number, imgH: number, longSide: number): [number, number] {
+  if (imgW >= imgH) return [longSide, Math.max(1, Math.round((longSide * imgH) / imgW))]
+  return [Math.max(1, Math.round((longSide * imgW) / imgH)), longSide]
+}
+
+/** 필요한 판 수(판을 이어 붙이는 연결형 기준). */
+export function boardsNeeded(cols: number, rows: number, boardCells: number): { across: number; down: number; total: number } {
+  const across = Math.ceil(cols / boardCells)
+  const down = Math.ceil(rows / boardCells)
+  return { across, down, total: across * down }
+}
+
+// ───────────────────────── 배경 지우기 ─────────────────────────
+
+/**
+ * 네 가장자리에서 시작해, 가장자리 평균색과 CIEDE2000 거리가 tolerance 이하인 '이어진' 픽셀을 투명하게 만든다.
+ * 가장자리와 이어지지 않은 안쪽 픽셀은 같은 색이어도 남긴다(윤곽선 안쪽의 검정 옷 등).
+ * 이미 투명한 픽셀은 통로로 쓴다(투명 PNG도 그대로 동작). 원본은 건드리지 않고 새 이미지를 돌려준다.
+ */
+export function removeBackground(img: RgbaImage, tolerance: number): { image: RgbaImage; removed: number } {
+  const { width: w, height: h } = img
+  const src = img.data
+  const out = new Uint8ClampedArray(src)
+  const n = w * h
+  if (n === 0) return { image: { width: w, height: h, data: out }, removed: 0 }
+
+  // 가장자리 불투명 픽셀 평균색
+  let sr = 0, sg = 0, sb = 0, cnt = 0
+  const addEdge = (i: number) => {
+    const p = i * 4
+    if (src[p + 3] < OPAQUE_ALPHA) return
+    sr += src[p]; sg += src[p + 1]; sb += src[p + 2]; cnt++
+  }
+  for (let x = 0; x < w; x++) { addEdge(x); if (h > 1) addEdge((h - 1) * w + x) }
+  for (let y = 1; y < h - 1; y++) { addEdge(y * w); if (w > 1) addEdge(y * w + w - 1) }
+
+  const visited = new Uint8Array(n)
+  const stack = new Int32Array(n)
+  let sp = 0
+  let removed = 0
+
+  // 가장자리 색이 없으면(테두리가 전부 투명) 투명 픽셀만 통로로 쓰고 지울 색은 없다.
+  const bgLab: Lab | null = cnt ? rgbToLab([sr / cnt, sg / cnt, sb / cnt]) : null
+  const near = new Map<number, boolean>()
+  const passable = (i: number): boolean => {
+    const p = i * 4
+    if (src[p + 3] < OPAQUE_ALPHA) return true
+    if (!bgLab) return false
+    const key = (src[p] << 16) | (src[p + 1] << 8) | src[p + 2]
+    let v = near.get(key)
+    if (v === undefined) {
+      v = deltaE2000(bgLab, rgbToLab([src[p], src[p + 1], src[p + 2]])) <= tolerance
+      near.set(key, v)
+    }
+    return v
+  }
+  const push = (i: number) => {
+    if (visited[i]) return
+    visited[i] = 1
+    if (!passable(i)) return
+    stack[sp++] = i
+  }
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x) }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1) }
+
+  while (sp > 0) {
+    const i = stack[--sp]
+    const p = i * 4
+    if (out[p + 3] >= OPAQUE_ALPHA) removed++
+    out[p + 3] = 0
+    const x = i % w
+    if (x > 0) push(i - 1)
+    if (x < w - 1) push(i + 1)
+    if (i >= w) push(i - w)
+    if (i < n - w) push(i + w)
+  }
+  return { image: { width: w, height: h, data: out }, removed }
+}
+
+// ───────────────────────── 칸으로 줄이기 ─────────────────────────
+
+/**
+ * 영역 평균 다운샘플. 칸마다 불투명 픽셀 평균색(0xRRGGBB)을, 불투명 픽셀이 절반 미만이면 EMPTY.
+ * 칸 경계는 정수로 나눠 모든 픽셀이 정확히 한 칸에 들어간다.
+ */
+export function downsample(img: RgbaImage, cols: number, rows: number): Int32Array {
+  const { width: w, height: h, data } = img
+  const cells = new Int32Array(cols * rows).fill(EMPTY)
+  for (let r = 0; r < rows; r++) {
+    const y0 = Math.floor((r * h) / rows)
+    const y1 = Math.max(y0 + 1, Math.floor(((r + 1) * h) / rows))
+    for (let c = 0; c < cols; c++) {
+      const x0 = Math.floor((c * w) / cols)
+      const x1 = Math.max(x0 + 1, Math.floor(((c + 1) * w) / cols))
+      let sr = 0, sg = 0, sb = 0, op = 0, total = 0
+      for (let y = y0; y < y1 && y < h; y++) {
+        let p = (y * w + x0) * 4
+        for (let x = x0; x < x1 && x < w; x++, p += 4) {
+          total++
+          if (data[p + 3] < OPAQUE_ALPHA) continue
+          sr += data[p]; sg += data[p + 1]; sb += data[p + 2]; op++
+        }
+      }
+      if (total === 0 || op * 2 < total) continue
+      cells[r * cols + c] = (Math.round(sr / op) << 16) | (Math.round(sg / op) << 8) | Math.round(sb / op)
+    }
+  }
+  return cells
+}
+
+/**
+ * 최다 색 다운샘플. 칸 안 불투명 픽셀을 RGB 각 5비트(32단계)로 묶어 가장 많은 묶음을 고르고, 그 묶음 픽셀의 평균색을 쓴다.
+ * 그림(윤곽선이 굵은 일러스트)에서 검정+흰색이 섞여 회색 칸이 생기는 것을 막는다. 빈칸 기준은 downsample과 같다.
+ */
+export function downsampleDominant(img: RgbaImage, cols: number, rows: number): Int32Array {
+  const { width: w, height: h, data } = img
+  const cells = new Int32Array(cols * rows).fill(EMPTY)
+  const bucketN = new Map<number, number>()
+  const bucketSum = new Map<number, [number, number, number]>()
+  for (let r = 0; r < rows; r++) {
+    const y0 = Math.floor((r * h) / rows)
+    const y1 = Math.max(y0 + 1, Math.floor(((r + 1) * h) / rows))
+    for (let c = 0; c < cols; c++) {
+      const x0 = Math.floor((c * w) / cols)
+      const x1 = Math.max(x0 + 1, Math.floor(((c + 1) * w) / cols))
+      bucketN.clear()
+      bucketSum.clear()
+      let op = 0, total = 0
+      for (let y = y0; y < y1 && y < h; y++) {
+        let p = (y * w + x0) * 4
+        for (let x = x0; x < x1 && x < w; x++, p += 4) {
+          total++
+          if (data[p + 3] < OPAQUE_ALPHA) continue
+          op++
+          const key = ((data[p] >> 3) << 10) | ((data[p + 1] >> 3) << 5) | (data[p + 2] >> 3)
+          bucketN.set(key, (bucketN.get(key) ?? 0) + 1)
+          const s = bucketSum.get(key)
+          if (s) { s[0] += data[p]; s[1] += data[p + 1]; s[2] += data[p + 2] }
+          else bucketSum.set(key, [data[p], data[p + 1], data[p + 2]])
+        }
+      }
+      if (total === 0 || op * 2 < total) continue
+      let bestKey = -1, bestN = 0
+      for (const [k, n] of bucketN) if (n > bestN || (n === bestN && k < bestKey)) { bestN = n; bestKey = k }
+      const [sr, sg, sb] = bucketSum.get(bestKey)!
+      cells[r * cols + c] = (Math.round(sr / bestN) << 16) | (Math.round(sg / bestN) << 8) | Math.round(sb / bestN)
+    }
+  }
+  return cells
+}
+
+export function unpackRgb(v: number): Rgb {
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+}
+
+// ───────────────────────── 색 맞추기 ─────────────────────────
+
+/** 칸 평균색 → 팔레트 위치(EMPTY는 그대로). */
+export function matchCells(cells: Int32Array, palette: readonly LabColor[]): Int16Array {
+  const match = createMatcher(palette)
+  const out = new Int16Array(cells.length)
+  for (let i = 0; i < cells.length; i++) out[i] = cells[i] === EMPTY || palette.length === 0 ? EMPTY : match(unpackRgb(cells[i]))
+  return out
+}
+
+/** 팔레트 위치별 개수. */
+export function countColors(idx: Int16Array, paletteSize: number): Int32Array {
+  const counts = new Int32Array(paletteSize)
+  for (let i = 0; i < idx.length; i++) if (idx[i] !== EMPTY) counts[idx[i]]++
+  return counts
+}
+
+// ───────────────────────── 색 수 줄이기 ─────────────────────────
+
+/**
+ * 쓰인 색이 maxColors를 넘으면, 가장 적게 쓰인 색을 남은 색 중 가장 가까운(CIEDE2000) 색으로 합치기를 반복.
+ * minCount를 주면 그보다 적게 쓰인 색도 합친다(최대 색 수 '자동'에서 1~2알짜리 색 정리용).
+ * 동점은 팔레트 뒤쪽 색을 먼저 합친다(결과가 늘 같게).
+ */
+export function reduceColors(idx: Int16Array, palette: readonly LabColor[], maxColors: number, minCount = 0): Int16Array {
+  const counts = countColors(idx, palette.length)
+  const alive = new Set<number>()
+  counts.forEach((n, i) => { if (n > 0) alive.add(i) })
+  const remap = new Int16Array(palette.length).map((_, i) => i)
+
+  const leastUsed = () => {
+    let worst = -1
+    for (const i of alive) if (worst < 0 || counts[i] < counts[worst] || (counts[i] === counts[worst] && i > worst)) worst = i
+    return worst
+  }
+  while (alive.size > 1) {
+    const worst = leastUsed()
+    if (alive.size <= maxColors && counts[worst] >= minCount) break
+    alive.delete(worst)
+    let target = -1, best = Infinity
+    for (const j of alive) {
+      const d = deltaE2000(palette[worst].lab, palette[j].lab)
+      if (d < best) { best = d; target = j }
+    }
+    counts[target] += counts[worst]
+    counts[worst] = 0
+    for (let k = 0; k < remap.length; k++) if (remap[k] === worst) remap[k] = target
+  }
+  const out = new Int16Array(idx.length)
+  for (let i = 0; i < idx.length; i++) out[i] = idx[i] === EMPTY ? EMPTY : remap[idx[i]]
+  return out
+}
+
+// ───────────────────────── 외톨이 정리 ─────────────────────────
+
+export interface LoneCell {
+  row: number
+  col: number
+  /** 팔레트 위치 */
+  color: number
+}
+
+/** 8방향 이웃 중 같은 색이 하나도 없는 칸 = 외톨이(꽂기도 어렵고, 다리면 혼자 떨어지기 쉽다). */
+export function findLoneCells(idx: Int16Array, cols: number, rows: number): LoneCell[] {
+  const out: LoneCell[] = []
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = idx[r * cols + c]
+      if (v === EMPTY) continue
+      let same = false
+      for (let dr = -1; dr <= 1 && !same; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (!dr && !dc) continue
+          const rr = r + dr, cc = c + dc
+          if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue
+          if (idx[rr * cols + cc] === v) { same = true; break }
+        }
+      }
+      if (!same) out.push({ row: r, col: c, color: v })
+    }
+  }
+  return out
+}
+
+/**
+ * 외톨이 칸을 상하좌우 이웃 중 가장 많은 색으로 바꾼다. 한 번에(원본 기준) 처리한다.
+ * - 대각선 이웃에 같은 색이 있으면 외톨이가 아니다(대각선 윤곽선이 끊기지 않게).
+ * - 바꿀 색과 CIEDE2000 거리가 keepContrast를 넘으면 남긴다(눈·점처럼 일부러 찍은 칸 보호). 남긴 칸은 '손볼 곳'으로 돌려준다.
+ */
+export function cleanLoneCells(
+  idx: Int16Array,
+  cols: number,
+  rows: number,
+  palette: readonly LabColor[],
+  keepContrast: number,
+): { cells: Int16Array; changed: number; kept: LoneCell[] } {
+  const out = new Int16Array(idx)
+  const kept: LoneCell[] = []
+  let changed = 0
+  for (const lone of findLoneCells(idx, cols, rows)) {
+    const { row: r, col: c, color: v } = lone
+    const tally = new Map<number, number>()
+    const neigh: Array<[number, number]> = [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]]
+    for (const [rr, cc] of neigh) {
+      if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue
+      const nv = idx[rr * cols + cc]
+      if (nv !== EMPTY) tally.set(nv, (tally.get(nv) ?? 0) + 1)
+    }
+    let target = -1, most = 0
+    for (const [k, n] of tally) if (n > most || (n === most && k < target)) { most = n; target = k }
+    if (target < 0 || deltaE2000(palette[v].lab, palette[target].lab) > keepContrast) {
+      kept.push(lone)
+      continue
+    }
+    out[r * cols + c] = target
+    changed++
+  }
+  return { cells: out, changed, kept }
+}
+
+// ───────────────────────── 한 번에 ─────────────────────────
+
+export interface PatternOptions {
+  /** 긴 변 칸 수 */
+  longSide: number
+  /** 최대 색 수. 0 = 자동(제한 없음, autoMinCount 미만 색만 합침) */
+  maxColors: number
+  cleanLone: boolean
+  removeBg: boolean
+  /** 배경 허용 범위(CIEDE2000) */
+  bgTolerance: number
+  /** 칸 색 정하기: average=영역 평균(사진에 유리), dominant=최다 색(그림의 회색 번짐 방지) */
+  sampling: 'average' | 'dominant'
+}
+
+/** 설정값 */
+export const PATTERN_DEFAULTS = {
+  /** '자동'일 때 이보다 적게 쓰인 색은 가까운 색으로 합친다 */
+  autoMinCount: 3,
+  /** 외톨이라도 주변과 이만큼 다르면(눈·점) 남긴다 */
+  keepContrast: 25,
+} as const
+
+export interface PatternResult {
+  cols: number
+  rows: number
+  /** 칸마다 팔레트 위치(EMPTY=빈칸) */
+  cells: Int16Array
+  /** 팔레트 위치별 개수 */
+  counts: Int32Array
+  total: number
+  /** 외톨이 정리로 바꾼 칸 수 */
+  cleaned: number
+  /** 남은 외톨이(손볼 곳) */
+  lone: LoneCell[]
+}
+
+/** 이미 칸 평균색으로 줄인 cells(EMPTY 포함)로 한 팔레트용 도안을 만든다. */
+export function buildPattern(cells: Int32Array, cols: number, rows: number, palette: readonly LabColor[], opts: Pick<PatternOptions, 'maxColors' | 'cleanLone'>): PatternResult {
+  let idx = matchCells(cells, palette)
+  idx = opts.maxColors > 0
+    ? reduceColors(idx, palette, opts.maxColors)
+    : reduceColors(idx, palette, Infinity, PATTERN_DEFAULTS.autoMinCount)
+  let cleaned = 0
+  let lone: LoneCell[]
+  if (opts.cleanLone) {
+    const res = cleanLoneCells(idx, cols, rows, palette, PATTERN_DEFAULTS.keepContrast)
+    idx = res.cells
+    cleaned = res.changed
+    lone = findLoneCells(idx, cols, rows)
+  } else {
+    lone = findLoneCells(idx, cols, rows)
+  }
+  const counts = countColors(idx, palette.length)
+  let total = 0
+  counts.forEach((n) => { total += n })
+  return { cols, rows, cells: idx, counts, total, cleaned, lone }
+}
