@@ -15,7 +15,7 @@ export const ColorChip = memo(function ColorChip({ color, owned, onToggle }: Pro
         type="button"
         className={owned ? 'chip is-owned' : 'chip'}
         aria-pressed={owned}
-        aria-label={`${color.code} ${color.nameZh} ${owned ? '보유함' : '없음'}`}
+        aria-label={`${color.code} ${color.hex} ${owned ? '보유함' : '없음'}`}
         onClick={() => onToggle(color.code)}
       >
         <span className="chip-swatch" style={{ backgroundColor: color.hex }} />
@@ -28,9 +28,7 @@ export const ColorChip = memo(function ColorChip({ color, owned, onToggle }: Pro
           </span>
         )}
       </button>
-      <span className="chip-name" lang="zh">
-        {color.nameZh}
-      </span>
+      <span className="chip-hex">{color.hex.toUpperCase()}</span>
     </li>
   )
 })

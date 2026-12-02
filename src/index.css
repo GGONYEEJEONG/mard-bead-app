@@ -111,7 +111,7 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
   display: grid; place-items: center; background: #111; color: #fff;
   box-shadow: 0 0 0 2px #fff;
 }
-.chip-name { font-size: 10.5px; color: var(--ink-2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip-hex { font: 500 10px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: -0.02em; color: var(--ink-2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .credit { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.6; color: var(--ink-2); }
 .credit a { color: inherit; }

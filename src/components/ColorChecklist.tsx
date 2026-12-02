@@ -76,6 +76,9 @@ export function ColorChecklist() {
   const visible = useMemo(() => {
     const q = query.trim()
     const qCode = normalizeCode(q)
+    const qHex = q.replace(/^#/, '').toUpperCase()
+    // '#'로 시작하거나 4자리 이상일 때만 HEX로 찾는다(A1, B12 같은 색번호와 헷갈리지 않게)
+    const isHexQuery = /^[0-9A-F]+$/.test(qHex) && (q.startsWith('#') || qHex.length >= 4)
     return palette.series
       .filter((s) => seriesFilter === ALL || s.key === seriesFilter)
       .map((s) => ({
@@ -83,7 +86,7 @@ export function ColorChecklist() {
         shown: s.colors.filter(
           (c) =>
             (!ownedOnly || owned.has(c.code) || keepVisible.has(c.code)) &&
-            (!q || c.code.startsWith(qCode) || c.nameZh.includes(q)),
+            (!q || c.code.startsWith(qCode) || (isHexQuery && c.hex.toUpperCase().includes(qHex))),
         ),
       }))
       .filter((s) => s.shown.length > 0)
@@ -122,7 +125,7 @@ export function ColorChecklist() {
           <input
             className="search"
             type="search"
-            placeholder="색번호·이름 찾기"
+            placeholder="색번호·HEX 찾기"
             value={query}
             onChange={(e) => changeFilter(setQuery)(e.target.value)}
             aria-label="색 찾기"
