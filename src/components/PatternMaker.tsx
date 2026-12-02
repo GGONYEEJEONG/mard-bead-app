@@ -381,6 +381,9 @@ export function PatternMaker({ active }: { active: boolean }) {
               <input type="range" min={SETTINGS.bgTolerance.min} max={SETTINGS.bgTolerance.max} value={bgTol} onChange={(e) => setBgTol(Number(e.target.value))} />
             </label>
           )}
+          {removeBg && (
+            <p className="hint">배경색과 얼마나 비슷한 색까지 지울지 정해요. 배경이 덜 지워지면 올리고, 그림 가장자리까지 지워지면 내려 주세요.</p>
+          )}
           <label className="switch">
             <input type="checkbox" checked={removeRim} onChange={(e) => setRemoveRim(e.target.checked)} />
             <span className="switch-track" aria-hidden="true" />
