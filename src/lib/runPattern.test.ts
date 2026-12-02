@@ -4,7 +4,7 @@ import { runPattern } from './runPattern'
 import { summarize } from './summary'
 import { palette } from './palette'
 
-const opts: PatternOptions = { longSide: 4, maxColors: 0, cleanLone: true, removeBg: true, bgTolerance: 10, sampling: 'average' }
+const opts: PatternOptions = { longSide: 4, maxColors: 0, cleanLone: true, removeBg: true, bgTolerance: 10, sampling: 'average', removeRim: false }
 
 /** 8×8: 검정 배경 + 가운데 4×4 빨강(왼쪽)·파랑(오른쪽) */
 function sample() {
@@ -26,8 +26,9 @@ describe('runPattern', () => {
     expect(r.cols).toBe(4)
     expect(r.rows).toBe(4)
     expect(r.mine).toBeNull()
-    expect(r.recommended.total).toBe(4) // 가운데 2×2칸, 배경은 빈칸
-    expect(r.recommended.cells[0]).toBe(EMPTY)
+    // 배경을 지운 뒤 투명 여백을 잘라 가운데 4×4픽셀만 4×4칸으로
+    expect(r.recommended.total).toBe(16)
+    expect(r.recommended.cells.includes(EMPTY)).toBe(false)
     expect(r.removedRatio).toBeCloseTo(48 / 64)
   })
   it('내 색 도안은 보유 색만 쓰고, 색 위치는 전체 팔레트 기준', () => {
@@ -35,7 +36,7 @@ describe('runPattern', () => {
     const used = new Set([...r.mine!.cells].filter((v) => v !== EMPTY).map((v) => palette.colors[v].code))
     for (const c of used) expect(['H1', 'H7']).toContain(c)
     const s = summarize(r.recommended, r.cols, r.rows, palette.colors, new Set(['H1', 'H7']))
-    expect(s.total).toBe(4)
+    expect(s.total).toBe(16)
     expect(s.missing.length).toBe(s.used.length) // 빨강·파랑은 보유하지 않음
     expect(s.boards.total).toBe(1)
     expect(s.widthCm).toBe('1.0')

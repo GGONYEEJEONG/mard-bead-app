@@ -15,6 +15,8 @@ import {
   matchCells,
   reduceColors,
   removeBackground,
+  removeLightRim,
+  trimTransparent,
   unpackRgb,
   type RgbaImage,
 } from './pattern'
@@ -241,5 +243,23 @@ describe('buildPattern', () => {
     const owned = buildPattern(cells, 6, 4, ownedPal, { maxColors: 0, cleanLone: true })
     expect(owned.total).toBe(8)
     expect(owned.counts[0] + owned.counts[1]).toBe(8) // 파랑이 없어도 보유 색(R·W) 안에서만 고른다
+  })
+})
+
+describe('흰 테두리 · 여백', () => {
+  it('투명과 맞닿은 흰 테두리를 깊이만큼만 지운다', () => {
+    const img = fake(['.WWWWW', '.WKKKK', '.WKWWW'], { W, K })
+    const out = removeLightRim(img, 1)
+    expect(alphaAt(out, 1, 0)).toBe(0) // 투명 옆 흰색
+    expect(alphaAt(out, 2, 0)).toBe(255) // 투명에서 2칸 떨어진 흰색은 깊이 1이라 남김
+    expect(alphaAt(out, 2, 1)).toBe(255) // 검정 윤곽선은 남김
+    expect(alphaAt(out, 3, 2)).toBe(255) // 윤곽선 안쪽 흰 면은 남김
+  })
+  it('투명 여백을 잘라 낸다', () => {
+    const t = trimTransparent(fake(['....', '.RR.', '.R..', '....'], { R }))
+    expect([t.width, t.height]).toEqual([2, 2])
+    expect(alphaAt(t, 1, 1)).toBe(0)
+    const full = fake(['RR', 'RR'], { R })
+    expect(trimTransparent(full)).toBe(full)
   })
 })

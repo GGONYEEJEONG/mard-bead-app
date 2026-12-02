@@ -10,6 +10,8 @@ import {
   downsampleDominant,
   gridSize,
   removeBackground,
+  removeLightRim,
+  trimTransparent,
   type LoneCell,
   type PatternOptions,
   type RgbaImage,
@@ -42,6 +44,9 @@ export interface RunResult {
   ms: number
 }
 
+/** 흰 스티커 테두리 두께 한도(이미지 긴 변 대비, 시험 그림 테두리 약 10~12px/1600px) */
+export const RIM_DEPTH = 0.012
+
 const labCache = new WeakMap<readonly PaletteColor[], ReturnType<typeof toLabPalette>>()
 
 export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonly PaletteColor[], ownedCodes: ReadonlySet<string>): RunResult {
@@ -58,7 +63,11 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
     src = r.image
     removed = r.removed
   }
-  const [cols, rows] = gridSize(img.width, img.height, opts.longSide)
+  // 흰 스티커 테두리: 이미지 긴 변의 1.2% 두께까지만 지운다
+  if (opts.removeRim) src = removeLightRim(src, Math.max(2, Math.round(Math.max(img.width, img.height) * RIM_DEPTH)))
+  // 투명 여백을 잘라 칸을 그림에 다 쓴다
+  src = trimTransparent(src)
+  const [cols, rows] = gridSize(src.width, src.height, opts.longSide)
   const cells = opts.sampling === 'dominant' ? downsampleDominant(src, cols, rows) : downsample(src, cols, rows)
 
   const toGlobal = (map: number[], res: ReturnType<typeof buildPattern>): PatternData => {

@@ -98,6 +98,67 @@ export function removeBackground(img: RgbaImage, tolerance: number): { image: Rg
   return { image: { width: w, height: h, data: out }, removed }
 }
 
+/**
+ * 흰 스티커 테두리 지우기: 투명 부분에서 시작해 depth px 안쪽까지만, 밝고 색이 거의 없는 픽셀(Lab L ≥ minL, 채도 ≤ maxC)을 투명하게.
+ * 캐릭터 그림을 둘러싼 흰 외곽선이 도안에서 들쭉날쭉한 흰 비즈 테두리가 되는 것을 막는다.
+ * 깊이를 제한해 테두리와 맞닿은 흰 면(귀 안쪽 등)은 가장자리만 조금 깎이고 남는다.
+ */
+export function removeLightRim(img: RgbaImage, depth: number, minL = 85, maxC = 12): RgbaImage {
+  const { width: w, height: h } = img
+  const d = new Uint8ClampedArray(img.data)
+  const n = w * h
+  const cache = new Map<number, boolean>()
+  const light = (i: number) => {
+    const p = i * 4
+    const key = (d[p] << 16) | (d[p + 1] << 8) | d[p + 2]
+    let v = cache.get(key)
+    if (v === undefined) {
+      const [L, a, b] = rgbToLab([d[p], d[p + 1], d[p + 2]])
+      v = L >= minL && Math.hypot(a, b) <= maxC
+      cache.set(key, v)
+    }
+    return v
+  }
+  const dist = new Int32Array(n).fill(-1)
+  let queue = new Int32Array(n)
+  let qh = 0, qt = 0
+  for (let i = 0; i < n; i++) if (d[i * 4 + 3] < OPAQUE_ALPHA) { dist[i] = 0; queue[qt++] = i }
+  while (qh < qt) {
+    const i = queue[qh++]
+    if (dist[i] >= depth) continue
+    const x = i % w
+    const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < n - w ? i + w : -1]
+    for (const j of nb) {
+      if (j < 0 || dist[j] >= 0) continue
+      if (!light(j)) continue
+      dist[j] = dist[i] + 1
+      d[j * 4 + 3] = 0
+      queue[qt++] = j
+    }
+  }
+  queue = new Int32Array(0)
+  return { width: w, height: h, data: d }
+}
+
+/** 투명 여백을 잘라 내용이 있는 네모만 남긴다(칸을 그림에 다 쓰도록). 내용이 없으면 그대로. */
+export function trimTransparent(img: RgbaImage): RgbaImage {
+  const { width: w, height: h, data } = img
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      if (data[(y * w + x) * 4 + 3] >= OPAQUE_ALPHA) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+  if (x1 < 0 || (x0 === 0 && y0 === 0 && x1 === w - 1 && y1 === h - 1)) return img
+  const nw = x1 - x0 + 1, nh = y1 - y0 + 1
+  const out = new Uint8ClampedArray(nw * nh * 4)
+  for (let y = 0; y < nh; y++) out.set(data.subarray(((y + y0) * w + x0) * 4, ((y + y0) * w + x0 + nw) * 4), y * nw * 4)
+  return { width: nw, height: nh, data: out }
+}
+
 // ───────────────────────── 칸으로 줄이기 ─────────────────────────
 
 /**
@@ -389,6 +450,8 @@ export interface PatternOptions {
   removeBg: boolean
   /** 배경 허용 범위(CIEDE2000) */
   bgTolerance: number
+  /** 흰 스티커 테두리 지우기 */
+  removeRim: boolean
   /** 칸 색 정하기: average=영역 평균(사진에 유리), dominant=최다 색(그림의 회색 번짐 방지) */
   sampling: 'average' | 'dominant'
 }

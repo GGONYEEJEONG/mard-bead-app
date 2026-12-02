@@ -46,6 +46,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [maxColors, setMaxColors] = useState<number>(0)
   const [cleanLone, setCleanLone] = useState(true)
   const [removeBg, setRemoveBg] = useState(true)
+  const [removeRim, setRemoveRim] = useState(true)
   const [bgTol, setBgTol] = useState<number>(SETTINGS.bgTolerance.default)
   const [sampling, setSampling] = useState<PatternOptions['sampling']>('dominant')
   const [boardCells, setBoardCells] = useState<number>(SETTINGS.boardCells)
@@ -111,7 +112,7 @@ export function PatternMaker({ active }: { active: boolean }) {
     setError('')
     try {
       const pixels = cropPixels(source.canvas, crop)
-      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling }
+      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim }
       const ownedNow = readOwned()
       setOwned(ownedNow)
       const result = await makePattern(pixels, options, [...ownedNow])
@@ -363,6 +364,7 @@ export function PatternMaker({ active }: { active: boolean }) {
           <p className="size-info">
             <b>{cols}×{rows}칸</b> · 약 {approxCm(cols)}×{approxCm(rows)}cm · {boardCells}칸 판 <b>{boards.total}장</b>
           </p>
+          {removeBg && <p className="hint">배경을 지우면 남는 여백을 잘라 그림에 칸을 다 써요. 그래서 짧은 변 칸 수가 조금 달라질 수 있어요.</p>}
         </section>
 
         <section className="step">
@@ -378,6 +380,11 @@ export function PatternMaker({ active }: { active: boolean }) {
               <input type="range" min={SETTINGS.bgTolerance.min} max={SETTINGS.bgTolerance.max} value={bgTol} onChange={(e) => setBgTol(Number(e.target.value))} />
             </label>
           )}
+          <label className="switch">
+            <input type="checkbox" checked={removeRim} onChange={(e) => setRemoveRim(e.target.checked)} />
+            <span className="switch-track" aria-hidden="true" />
+            흰 스티커 테두리 지우기
+          </label>
           <label className="switch">
             <input type="checkbox" checked={cleanLone} onChange={(e) => setCleanLone(e.target.checked)} />
             <span className="switch-track" aria-hidden="true" />
