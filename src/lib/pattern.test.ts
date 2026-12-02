@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest'
+import { toLabPalette, type Rgb } from './color'
+import {
+  EMPTY,
+  boardsNeeded,
+  buildPattern,
+  cleanLoneCells,
+  countColors,
+  downsample,
+  downsampleDominant,
+  findLoneCells,
+  gridSize,
+  matchCells,
+  reduceColors,
+  removeBackground,
+  unpackRgb,
+  type RgbaImage,
+} from './pattern'
+
+/** 픽셀 배열(문자 하나 = 픽셀 하나)로 가짜 이미지 만들기. '.'는 투명. */
+function fake(rows: string[], colors: Record<string, Rgb>): RgbaImage {
+  const h = rows.length
+  const w = rows[0].length
+  const data = new Uint8ClampedArray(w * h * 4)
+  rows.forEach((line, y) =>
+    [...line].forEach((ch, x) => {
+      const p = (y * w + x) * 4
+      if (ch === '.') return
+      const [r, g, b] = colors[ch]
+      data.set([r, g, b, 255], p)
+    }),
+  )
+  return { width: w, height: h, data }
+}
+const alphaAt = (img: RgbaImage, x: number, y: number) => img.data[(y * img.width + x) * 4 + 3]
+
+const K: Rgb = [0, 0, 0]
+const W: Rgb = [255, 255, 255]
+const R: Rgb = [220, 30, 30]
+const B: Rgb = [30, 60, 200]
+const PAL = toLabPalette([
+  { code: 'K', rgb: K },
+  { code: 'W', rgb: W },
+  { code: 'R', rgb: R },
+  { code: 'B', rgb: B },
+  { code: 'G', rgb: [128, 128, 128] },
+  { code: 'L', rgb: [228, 228, 228] },
+])
+
+describe('gridSize · boardsNeeded', () => {
+  it('긴 변 기준, 짧은 변은 비율대로', () => {
+    expect(gridSize(1600, 1600, 40)).toEqual([40, 40])
+    expect(gridSize(1600, 900, 100)).toEqual([100, 56])
+    expect(gridSize(900, 1600, 70)).toEqual([39, 70])
+    expect(gridSize(2000, 10, 40)).toEqual([40, 1])
+  })
+  it('52칸 판 수', () => {
+    expect(boardsNeeded(100, 100, 52)).toEqual({ across: 2, down: 2, total: 4 })
+    expect(boardsNeeded(40, 40, 52).total).toBe(1)
+    expect(boardsNeeded(104, 52, 52).total).toBe(2)
+    expect(boardsNeeded(105, 52, 52).total).toBe(3)
+  })
+})
+
+describe('removeBackground', () => {
+  const img = fake(
+    [
+      'KKKKKKK',
+      'KWWWWWK',
+      'KWKKKWK',
+      'KWKRKWK',
+      'KWKKKWK',
+      'KWWWWWK',
+      'KKKKKKK',
+    ],
+    { K, W, R },
+  )
+  it('가장자리와 이어진 배경만 지우고, 흰 외곽선 안쪽 검정은 남긴다', () => {
+    const { image, removed } = removeBackground(img, 10)
+    expect(removed).toBe(24) // 바깥 테두리 7×7 - 5×5
+    expect(alphaAt(image, 0, 0)).toBe(0)
+    expect(alphaAt(image, 1, 1)).toBe(255) // 흰 외곽선
+    expect(alphaAt(image, 2, 2)).toBe(255) // 안쪽 검정
+    expect(alphaAt(image, 3, 3)).toBe(255)
+    expect(alphaAt(img, 0, 0)).toBe(255) // 원본은 그대로
+  })
+  it('허용 범위가 크면 흰색까지 넘어간다', () => {
+    expect(removeBackground(img, 200).removed).toBe(49)
+  })
+  it('이미 투명한 PNG는 그대로 두고 통로로 쓴다', () => {
+    const t = fake(['...', '.R.', '...'], { R })
+    const { image, removed } = removeBackground(t, 10)
+    expect(removed).toBe(0)
+    expect(alphaAt(image, 1, 1)).toBe(255)
+  })
+})
+
+describe('downsample', () => {
+  it('영역 평균', () => {
+    const img = fake(['KKWW', 'KKWW', 'WWWW', 'WWKK'], { K, W })
+    const cells = downsample(img, 2, 2)
+    expect(unpackRgb(cells[0])).toEqual([0, 0, 0])
+    expect(unpackRgb(cells[1])).toEqual([255, 255, 255])
+    expect(unpackRgb(cells[3])).toEqual([128, 128, 128]) // 흰2+검2 평균(반올림)
+  })
+  it('불투명이 절반 미만이면 빈칸, 절반이면 채움(투명 픽셀은 평균에서 뺌)', () => {
+    const img = fake(['R...', '....', 'RR..', '....'], { R })
+    const cells = downsample(img, 2, 2)
+    expect(cells[0]).toBe(EMPTY) // 1/4
+    expect(unpackRgb(cells[2])).toEqual(R) // 2/4
+    expect(cells[1]).toBe(EMPTY)
+  })
+  it('나눠 떨어지지 않는 크기도 모든 픽셀을 쓴다', () => {
+    const img = fake(['RRRRR', 'RRRRR', 'RRRRR'], { R })
+    const cells = downsample(img, 2, 2)
+    expect([...cells].every((v) => v !== EMPTY)).toBe(true)
+  })
+})
+
+describe('downsampleDominant', () => {
+  it('검정 3 + 흰색 1 칸은 회색이 아니라 검정', () => {
+    const img = fake(['KK', 'KW'], { K, W })
+    expect(unpackRgb(downsampleDominant(img, 1, 1)[0])).toEqual([0, 0, 0])
+  })
+  it('비슷한 색끼리 묶어 그 평균을 쓴다', () => {
+    const img = fake(['ab', 'aW'], { a: [200, 10, 10], b: [202, 12, 12], W })
+    expect(unpackRgb(downsampleDominant(img, 1, 1)[0])).toEqual([201, 11, 11])
+  })
+  it('불투명이 절반 미만이면 빈칸', () => {
+    expect(downsampleDominant(fake(['K.', '..'], { K }), 1, 1)[0]).toBe(EMPTY)
+  })
+})
+
+describe('matchCells · reduceColors', () => {
+  it('가장 가까운 색으로, 빈칸은 빈칸으로', () => {
+    const idx = matchCells(Int32Array.from([0x050505, EMPTY, 0xd01818]), PAL)
+    expect([...idx]).toEqual([0, EMPTY, 2])
+  })
+  it('최대 색 수를 넘으면 적게 쓰인 색부터 가까운 색으로 합친다', () => {
+    // K 4, W 3, G 1, R 2 → 3색이면 G(1개)가 사라짐
+    const idx = Int16Array.from([0, 0, 0, 0, 1, 1, 1, 4, 2, 2])
+    const out = reduceColors(idx, PAL, 3)
+    const counts = countColors(out, PAL.length)
+    expect(counts[4]).toBe(0)
+    expect([...counts].filter((n) => n > 0)).toHaveLength(3)
+    expect(counts[0] + counts[1] + counts[2]).toBe(10)
+  })
+  it('minCount 미만 색은 제한 없이도 합친다', () => {
+    const idx = Int16Array.from([0, 0, 0, 1, 1, 1, 3])
+    const counts = countColors(reduceColors(idx, PAL, Infinity, 2), PAL.length)
+    expect(counts[3]).toBe(0)
+    expect(counts[0] + counts[1]).toBe(7)
+  })
+})
+
+describe('외톨이 정리', () => {
+  const E = EMPTY
+  it('주변과 비슷한 외톨이는 바꾸고, 대비가 큰 칸(눈)은 남긴다', () => {
+    // 가운데 L(연회색)은 W 사이 외톨이 → W로. 오른쪽 아래 K는 W 사이 외톨이지만 대비가 커서 남김.
+    const idx = Int16Array.from([
+      1, 1, 1, 1, 1,
+      1, 5, 1, 1, 1,
+      1, 1, 1, 1, 1,
+      1, 1, 1, 0, 1,
+      1, 1, 1, 1, 1,
+    ])
+    const res = cleanLoneCells(idx, 5, 5, PAL, 25)
+    expect(res.cells[6]).toBe(1)
+    expect(res.cells[18]).toBe(0)
+    expect(res.changed).toBe(1)
+    expect(res.kept).toEqual([{ row: 3, col: 3, color: 0 }])
+  })
+  it('대각선으로 이어진 윤곽선은 외톨이가 아니다', () => {
+    const idx = Int16Array.from([
+      0, 1, 1,
+      1, 0, 1,
+      1, 1, 0,
+    ])
+    expect(findLoneCells(idx, 3, 3)).toEqual([])
+  })
+  it('빈칸에 둘러싸인 칸은 바꿀 색이 없어 남긴다', () => {
+    const idx = Int16Array.from([E, E, E, E, 2, E, E, E, E])
+    const res = cleanLoneCells(idx, 3, 3, PAL, 25)
+    expect(res.changed).toBe(0)
+    expect(res.kept).toHaveLength(1)
+  })
+})
+
+describe('buildPattern', () => {
+  it('보유 팔레트와 전체 팔레트로 각각 만들고 개수를 센다', () => {
+    const img = fake(
+      ['KKKKKK', 'KRRBBK', 'KRRBBK', 'KKKKKK'],
+      { K, R, B },
+    )
+    const cells = downsample(removeBackground(img, 10).image, 6, 4)
+    const full = buildPattern(cells, 6, 4, PAL, { maxColors: 0, cleanLone: true })
+    expect(full.total).toBe(8) // 배경 검정은 지워지고 빨강 4 + 파랑 4
+    expect(full.counts[2]).toBe(4)
+    expect(full.counts[3]).toBe(4)
+    const ownedPal = PAL.filter((c) => c.code === 'R' || c.code === 'W')
+    const owned = buildPattern(cells, 6, 4, ownedPal, { maxColors: 0, cleanLone: true })
+    expect(owned.total).toBe(8)
+    expect(owned.counts[0] + owned.counts[1]).toBe(8) // 파랑이 없어도 보유 색(R·W) 안에서만 고른다
+  })
+})
