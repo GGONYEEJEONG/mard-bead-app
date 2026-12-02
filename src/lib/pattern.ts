@@ -133,11 +133,19 @@ export function downsample(img: RgbaImage, cols: number, rows: number): Int32Arr
  * 최다 색 다운샘플. 칸 안 불투명 픽셀을 RGB 각 5비트(32단계)로 묶어 가장 많은 묶음을 고르고, 그 묶음 픽셀의 평균색을 쓴다.
  * 그림(윤곽선이 굵은 일러스트)에서 검정+흰색이 섞여 회색 칸이 생기는 것을 막는다. 빈칸 기준은 downsample과 같다.
  */
-export function downsampleDominant(img: RgbaImage, cols: number, rows: number): Int32Array {
+export function downsampleDominant(
+  img: RgbaImage,
+  cols: number,
+  rows: number,
+  outlineShare: number = PIXEL_DEFAULTS.outlineShare,
+  darkL: number = PIXEL_DEFAULTS.darkL,
+): Int32Array {
   const { width: w, height: h, data } = img
   const cells = new Int32Array(cols * rows).fill(EMPTY)
   const bucketN = new Map<number, number>()
   const bucketSum = new Map<number, [number, number, number]>()
+  const darkN = new Map<number, number>()
+  const isDarkCache = new Map<number, boolean>()
   for (let r = 0; r < rows; r++) {
     const y0 = Math.floor((r * h) / rows)
     const y1 = Math.max(y0 + 1, Math.floor(((r + 1) * h) / rows))
@@ -146,7 +154,8 @@ export function downsampleDominant(img: RgbaImage, cols: number, rows: number): 
       const x1 = Math.max(x0 + 1, Math.floor(((c + 1) * w) / cols))
       bucketN.clear()
       bucketSum.clear()
-      let op = 0, total = 0
+      darkN.clear()
+      let op = 0, total = 0, dark = 0
       for (let y = y0; y < y1 && y < h; y++) {
         let p = (y * w + x0) * 4
         for (let x = x0; x < x1 && x < w; x++, p += 4) {
@@ -158,11 +167,20 @@ export function downsampleDominant(img: RgbaImage, cols: number, rows: number): 
           const s = bucketSum.get(key)
           if (s) { s[0] += data[p]; s[1] += data[p + 1]; s[2] += data[p + 2] }
           else bucketSum.set(key, [data[p], data[p + 1], data[p + 2]])
+          let isDark = isDarkCache.get(key)
+          if (isDark === undefined) {
+            isDark = rgbToLab([data[p], data[p + 1], data[p + 2]])[0] < darkL
+            isDarkCache.set(key, isDark)
+          }
+          if (isDark) { dark++; darkN.set(key, (darkN.get(key) ?? 0) + 1) }
         }
       }
       if (total === 0 || op * 2 < total) continue
+      // 윤곽선 우선: 어두운 픽셀이 칸의 outlineShare 이상이면 어두운 색 중에서 고른다(선이 끊기지 않게)
+      const pool = dark > 0 && dark >= outlineShare * op ? darkN : bucketN
       let bestKey = -1, bestN = 0
-      for (const [k, n] of bucketN) if (n > bestN || (n === bestN && k < bestKey)) { bestN = n; bestKey = k }
+      for (const [k, n] of pool) if (n > bestN || (n === bestN && k < bestKey)) { bestN = n; bestKey = k }
+      bestN = bucketN.get(bestKey)!
       const [sr, sg, sb] = bucketSum.get(bestKey)!
       cells[r * cols + c] = (Math.round(sr / bestN) << 16) | (Math.round(sg / bestN) << 8) | Math.round(sb / bestN)
     }
@@ -225,6 +243,62 @@ export function reduceColors(idx: Int16Array, palette: readonly LabColor[], maxC
   const out = new Int16Array(idx.length)
   for (let i = 0; i < idx.length; i++) out[i] = idx[i] === EMPTY ? EMPTY : remap[idx[i]]
   return out
+}
+
+/** 픽셀 정리 설정값(시험 그림 52칸 비교로 정함, 2026-12-02) */
+export const PIXEL_DEFAULTS = {
+  /** 칸의 이 비율 이상이 어두운 픽셀이면 윤곽선 색을 고른다 */
+  outlineShare: 0.3,
+  /** 어두운 픽셀 기준(Lab 밝기) */
+  darkL: 30,
+  /** 이보다 가까운 색(ΔE00)끼리 합친다 */
+  mergeDE: 6,
+  /** 밝기 차이가 이 이상이면 합치지 않는다(흰색·연회색처럼 비즈로는 구별되는 색 보호) */
+  mergeMaxDL: 4,
+  /** 다수결 정리에서 이보다 가까운 색만 바꾼다(윤곽선·눈 보호) */
+  majorityDE: 20,
+} as const
+
+/** 비슷한 색 합치기: 쓰인 색끼리 ΔE00 < maxDE(밝기 차 < maxDL)이면 적게 쓰인 쪽을 많이 쓰인 쪽으로. 그러데이션 얼룩을 평평하게. */
+export function mergeSimilarColors(idx: Int16Array, palette: readonly LabColor[], maxDE: number, maxDL: number): Int16Array {
+  const counts = countColors(idx, palette.length)
+  const used: number[] = []
+  counts.forEach((n, i) => { if (n > 0) used.push(i) })
+  used.sort((a, b) => counts[b] - counts[a] || a - b)
+  const map = new Int16Array(palette.length).map((_, i) => i)
+  const kept: number[] = []
+  for (const u of used) {
+    const t = kept.find(
+      (k) => Math.abs(palette[u].lab[0] - palette[k].lab[0]) < maxDL && deltaE2000(palette[u].lab, palette[k].lab) < maxDE,
+    )
+    if (t === undefined) kept.push(u)
+    else map[u] = t
+  }
+  const out = new Int16Array(idx.length)
+  for (let i = 0; i < idx.length; i++) out[i] = idx[i] === EMPTY ? EMPTY : map[idx[i]]
+  return out
+}
+
+/** 다수결 정리: 상하좌우 중 3칸 이상이 같은 다른 색이고 그 색과 ΔE00 < maxDE면 그 색으로(한 번에, 원본 기준). 들쭉날쭉한 경계를 매끈하게. */
+export function smoothMajority(idx: Int16Array, cols: number, rows: number, palette: readonly LabColor[], maxDE: number): Int16Array {
+  const out = new Int16Array(idx)
+  const tally = new Map<number, number>()
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = idx[r * cols + c]
+      if (v === EMPTY) continue
+      tally.clear()
+      if (r > 0) bump(tally, idx[(r - 1) * cols + c], v)
+      if (r < rows - 1) bump(tally, idx[(r + 1) * cols + c], v)
+      if (c > 0) bump(tally, idx[r * cols + c - 1], v)
+      if (c < cols - 1) bump(tally, idx[r * cols + c + 1], v)
+      for (const [k, n] of tally) if (n >= 3 && deltaE2000(palette[v].lab, palette[k].lab) < maxDE) out[r * cols + c] = k
+    }
+  }
+  return out
+}
+function bump(t: Map<number, number>, nv: number, self: number) {
+  if (nv !== EMPTY && nv !== self) t.set(nv, (t.get(nv) ?? 0) + 1)
 }
 
 // ───────────────────────── 외톨이 정리 ─────────────────────────
@@ -334,12 +408,14 @@ export interface PatternResult {
 /** 이미 칸 평균색으로 줄인 cells(EMPTY 포함)로 한 팔레트용 도안을 만든다. */
 export function buildPattern(cells: Int32Array, cols: number, rows: number, palette: readonly LabColor[], opts: Pick<PatternOptions, 'maxColors' | 'cleanLone'>): PatternResult {
   let idx = matchCells(cells, palette)
+  if (opts.cleanLone) idx = mergeSimilarColors(idx, palette, PIXEL_DEFAULTS.mergeDE, PIXEL_DEFAULTS.mergeMaxDL)
   idx = opts.maxColors > 0
     ? reduceColors(idx, palette, opts.maxColors)
     : reduceColors(idx, palette, Infinity, PATTERN_DEFAULTS.autoMinCount)
   let cleaned = 0
   let lone: LoneCell[]
   if (opts.cleanLone) {
+    idx = smoothMajority(idx, cols, rows, palette, PIXEL_DEFAULTS.majorityDE)
     const res = cleanLoneCells(idx, cols, rows, palette, PATTERN_DEFAULTS.keepContrast)
     idx = res.cells
     cleaned = res.changed

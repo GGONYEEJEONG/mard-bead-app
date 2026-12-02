@@ -381,7 +381,7 @@ export function PatternMaker({ active }: { active: boolean }) {
           <label className="switch">
             <input type="checkbox" checked={cleanLone} onChange={(e) => setCleanLone(e.target.checked)} />
             <span className="switch-track" aria-hidden="true" />
-            외톨이 비즈 정리
+            픽셀 정리 (외톨이·얼룩·비슷한 색)
           </label>
           <div className="field-row">
             <span>최대 색 수</span>
