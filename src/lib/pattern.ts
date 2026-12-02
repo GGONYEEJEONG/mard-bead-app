@@ -98,6 +98,67 @@ export function removeBackground(img: RgbaImage, tolerance: number): { image: Rg
   return { image: { width: w, height: h, data: out }, removed }
 }
 
+/**
+ * 흰 스티커 테두리 지우기: 투명 부분에서 시작해 depth px 안쪽까지만, 밝고 색이 거의 없는 픽셀(Lab L ≥ minL, 채도 ≤ maxC)을 투명하게.
+ * 캐릭터 그림을 둘러싼 흰 외곽선이 도안에서 들쭉날쭉한 흰 비즈 테두리가 되는 것을 막는다.
+ * 깊이를 제한해 테두리와 맞닿은 흰 면(귀 안쪽 등)은 가장자리만 조금 깎이고 남는다.
+ */
+export function removeLightRim(img: RgbaImage, depth: number, minL = 85, maxC = 12): RgbaImage {
+  const { width: w, height: h } = img
+  const d = new Uint8ClampedArray(img.data)
+  const n = w * h
+  const cache = new Map<number, boolean>()
+  const light = (i: number) => {
+    const p = i * 4
+    const key = (d[p] << 16) | (d[p + 1] << 8) | d[p + 2]
+    let v = cache.get(key)
+    if (v === undefined) {
+      const [L, a, b] = rgbToLab([d[p], d[p + 1], d[p + 2]])
+      v = L >= minL && Math.hypot(a, b) <= maxC
+      cache.set(key, v)
+    }
+    return v
+  }
+  const dist = new Int32Array(n).fill(-1)
+  let queue = new Int32Array(n)
+  let qh = 0, qt = 0
+  for (let i = 0; i < n; i++) if (d[i * 4 + 3] < OPAQUE_ALPHA) { dist[i] = 0; queue[qt++] = i }
+  while (qh < qt) {
+    const i = queue[qh++]
+    if (dist[i] >= depth) continue
+    const x = i % w
+    const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < n - w ? i + w : -1]
+    for (const j of nb) {
+      if (j < 0 || dist[j] >= 0) continue
+      if (!light(j)) continue
+      dist[j] = dist[i] + 1
+      d[j * 4 + 3] = 0
+      queue[qt++] = j
+    }
+  }
+  queue = new Int32Array(0)
+  return { width: w, height: h, data: d }
+}
+
+/** 투명 여백을 잘라 내용이 있는 네모만 남긴다(칸을 그림에 다 쓰도록). 내용이 없으면 그대로. */
+export function trimTransparent(img: RgbaImage): RgbaImage {
+  const { width: w, height: h, data } = img
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      if (data[(y * w + x) * 4 + 3] >= OPAQUE_ALPHA) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+  if (x1 < 0 || (x0 === 0 && y0 === 0 && x1 === w - 1 && y1 === h - 1)) return img
+  const nw = x1 - x0 + 1, nh = y1 - y0 + 1
+  const out = new Uint8ClampedArray(nw * nh * 4)
+  for (let y = 0; y < nh; y++) out.set(data.subarray(((y + y0) * w + x0) * 4, ((y + y0) * w + x0 + nw) * 4), y * nw * 4)
+  return { width: nw, height: nh, data: out }
+}
+
 // ───────────────────────── 칸으로 줄이기 ─────────────────────────
 
 /**
@@ -133,11 +194,20 @@ export function downsample(img: RgbaImage, cols: number, rows: number): Int32Arr
  * 최다 색 다운샘플. 칸 안 불투명 픽셀을 RGB 각 5비트(32단계)로 묶어 가장 많은 묶음을 고르고, 그 묶음 픽셀의 평균색을 쓴다.
  * 그림(윤곽선이 굵은 일러스트)에서 검정+흰색이 섞여 회색 칸이 생기는 것을 막는다. 빈칸 기준은 downsample과 같다.
  */
-export function downsampleDominant(img: RgbaImage, cols: number, rows: number): Int32Array {
+export function downsampleDominant(
+  img: RgbaImage,
+  cols: number,
+  rows: number,
+  outlineShare: number = PIXEL_DEFAULTS.outlineShare,
+  darkL: number = PIXEL_DEFAULTS.darkL,
+  innerFrac: number = PIXEL_DEFAULTS.innerFrac,
+): Int32Array {
   const { width: w, height: h, data } = img
   const cells = new Int32Array(cols * rows).fill(EMPTY)
   const bucketN = new Map<number, number>()
   const bucketSum = new Map<number, [number, number, number]>()
+  const darkN = new Map<number, number>()
+  const isDarkCache = new Map<number, boolean>()
   for (let r = 0; r < rows; r++) {
     const y0 = Math.floor((r * h) / rows)
     const y1 = Math.max(y0 + 1, Math.floor(((r + 1) * h) / rows))
@@ -146,23 +216,40 @@ export function downsampleDominant(img: RgbaImage, cols: number, rows: number): 
       const x1 = Math.max(x0 + 1, Math.floor(((c + 1) * w) / cols))
       bucketN.clear()
       bucketSum.clear()
-      let op = 0, total = 0
+      darkN.clear()
+      let op = 0, total = 0, dark = 0, inner = 0
+      // 색은 칸 가운데 innerFrac 영역에서만 고른다(칸 가장자리를 스치는 선이 칸을 차지하지 않게 → 1칸 굵기 선)
+      const ix0 = x0 + ((x1 - x0) * (1 - innerFrac)) / 2, ix1 = x1 - ((x1 - x0) * (1 - innerFrac)) / 2
+      const iy0 = y0 + ((y1 - y0) * (1 - innerFrac)) / 2, iy1 = y1 - ((y1 - y0) * (1 - innerFrac)) / 2
       for (let y = y0; y < y1 && y < h; y++) {
         let p = (y * w + x0) * 4
+        const rowIn = y + 0.5 >= iy0 && y + 0.5 <= iy1
         for (let x = x0; x < x1 && x < w; x++, p += 4) {
           total++
           if (data[p + 3] < OPAQUE_ALPHA) continue
           op++
+          if (!rowIn || x + 0.5 < ix0 || x + 0.5 > ix1) continue
+          inner++
           const key = ((data[p] >> 3) << 10) | ((data[p + 1] >> 3) << 5) | (data[p + 2] >> 3)
           bucketN.set(key, (bucketN.get(key) ?? 0) + 1)
           const s = bucketSum.get(key)
           if (s) { s[0] += data[p]; s[1] += data[p + 1]; s[2] += data[p + 2] }
           else bucketSum.set(key, [data[p], data[p + 1], data[p + 2]])
+          let isDark = isDarkCache.get(key)
+          if (isDark === undefined) {
+            isDark = rgbToLab([data[p], data[p + 1], data[p + 2]])[0] < darkL
+            isDarkCache.set(key, isDark)
+          }
+          if (isDark) { dark++; darkN.set(key, (darkN.get(key) ?? 0) + 1) }
         }
       }
       if (total === 0 || op * 2 < total) continue
+      // 윤곽선 우선: 어두운 픽셀이 칸의 outlineShare 이상이면 어두운 색 중에서 고른다(선이 끊기지 않게)
+      if (inner === 0) continue
+      const pool = dark > 0 && dark >= outlineShare * inner ? darkN : bucketN
       let bestKey = -1, bestN = 0
-      for (const [k, n] of bucketN) if (n > bestN || (n === bestN && k < bestKey)) { bestN = n; bestKey = k }
+      for (const [k, n] of pool) if (n > bestN || (n === bestN && k < bestKey)) { bestN = n; bestKey = k }
+      bestN = bucketN.get(bestKey)!
       const [sr, sg, sb] = bucketSum.get(bestKey)!
       cells[r * cols + c] = (Math.round(sr / bestN) << 16) | (Math.round(sg / bestN) << 8) | Math.round(sb / bestN)
     }
@@ -225,6 +312,64 @@ export function reduceColors(idx: Int16Array, palette: readonly LabColor[], maxC
   const out = new Int16Array(idx.length)
   for (let i = 0; i < idx.length; i++) out[i] = idx[i] === EMPTY ? EMPTY : remap[idx[i]]
   return out
+}
+
+/** 픽셀 정리 설정값(시험 그림 52칸 비교로 정함, 2026-12-02) */
+export const PIXEL_DEFAULTS = {
+  /** 칸의 이 비율 이상이 어두운 픽셀이면 윤곽선 색을 고른다 */
+  outlineShare: 0.3,
+  /** 어두운 픽셀 기준(Lab 밝기) */
+  darkL: 30,
+  /** 칸 색은 칸 가운데 이 비율 영역에서 고른다 */
+  innerFrac: 0.5,
+  /** 이보다 가까운 색(ΔE00)끼리 합친다 */
+  mergeDE: 6,
+  /** 밝기 차이가 이 이상이면 합치지 않는다(흰색·연회색처럼 비즈로는 구별되는 색 보호) */
+  mergeMaxDL: 4,
+  /** 다수결 정리에서 이보다 가까운 색만 바꾼다(윤곽선·눈 보호) */
+  majorityDE: 20,
+} as const
+
+/** 비슷한 색 합치기: 쓰인 색끼리 ΔE00 < maxDE(밝기 차 < maxDL)이면 적게 쓰인 쪽을 많이 쓰인 쪽으로. 그러데이션 얼룩을 평평하게. */
+export function mergeSimilarColors(idx: Int16Array, palette: readonly LabColor[], maxDE: number, maxDL: number): Int16Array {
+  const counts = countColors(idx, palette.length)
+  const used: number[] = []
+  counts.forEach((n, i) => { if (n > 0) used.push(i) })
+  used.sort((a, b) => counts[b] - counts[a] || a - b)
+  const map = new Int16Array(palette.length).map((_, i) => i)
+  const kept: number[] = []
+  for (const u of used) {
+    const t = kept.find(
+      (k) => Math.abs(palette[u].lab[0] - palette[k].lab[0]) < maxDL && deltaE2000(palette[u].lab, palette[k].lab) < maxDE,
+    )
+    if (t === undefined) kept.push(u)
+    else map[u] = t
+  }
+  const out = new Int16Array(idx.length)
+  for (let i = 0; i < idx.length; i++) out[i] = idx[i] === EMPTY ? EMPTY : map[idx[i]]
+  return out
+}
+
+/** 다수결 정리: 상하좌우 중 3칸 이상이 같은 다른 색이고 그 색과 ΔE00 < maxDE면 그 색으로(한 번에, 원본 기준). 들쭉날쭉한 경계를 매끈하게. */
+export function smoothMajority(idx: Int16Array, cols: number, rows: number, palette: readonly LabColor[], maxDE: number): Int16Array {
+  const out = new Int16Array(idx)
+  const tally = new Map<number, number>()
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = idx[r * cols + c]
+      if (v === EMPTY) continue
+      tally.clear()
+      if (r > 0) bump(tally, idx[(r - 1) * cols + c], v)
+      if (r < rows - 1) bump(tally, idx[(r + 1) * cols + c], v)
+      if (c > 0) bump(tally, idx[r * cols + c - 1], v)
+      if (c < cols - 1) bump(tally, idx[r * cols + c + 1], v)
+      for (const [k, n] of tally) if (n >= 3 && deltaE2000(palette[v].lab, palette[k].lab) < maxDE) out[r * cols + c] = k
+    }
+  }
+  return out
+}
+function bump(t: Map<number, number>, nv: number, self: number) {
+  if (nv !== EMPTY && nv !== self) t.set(nv, (t.get(nv) ?? 0) + 1)
 }
 
 // ───────────────────────── 외톨이 정리 ─────────────────────────
@@ -305,6 +450,8 @@ export interface PatternOptions {
   removeBg: boolean
   /** 배경 허용 범위(CIEDE2000) */
   bgTolerance: number
+  /** 흰 스티커 테두리 지우기 */
+  removeRim: boolean
   /** 칸 색 정하기: average=영역 평균(사진에 유리), dominant=최다 색(그림의 회색 번짐 방지) */
   sampling: 'average' | 'dominant'
 }
@@ -334,12 +481,14 @@ export interface PatternResult {
 /** 이미 칸 평균색으로 줄인 cells(EMPTY 포함)로 한 팔레트용 도안을 만든다. */
 export function buildPattern(cells: Int32Array, cols: number, rows: number, palette: readonly LabColor[], opts: Pick<PatternOptions, 'maxColors' | 'cleanLone'>): PatternResult {
   let idx = matchCells(cells, palette)
+  if (opts.cleanLone) idx = mergeSimilarColors(idx, palette, PIXEL_DEFAULTS.mergeDE, PIXEL_DEFAULTS.mergeMaxDL)
   idx = opts.maxColors > 0
     ? reduceColors(idx, palette, opts.maxColors)
     : reduceColors(idx, palette, Infinity, PATTERN_DEFAULTS.autoMinCount)
   let cleaned = 0
   let lone: LoneCell[]
   if (opts.cleanLone) {
+    idx = smoothMajority(idx, cols, rows, palette, PIXEL_DEFAULTS.majorityDE)
     const res = cleanLoneCells(idx, cols, rows, palette, PATTERN_DEFAULTS.keepContrast)
     idx = res.cells
     cleaned = res.changed

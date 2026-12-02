@@ -8,11 +8,15 @@ import {
   countColors,
   downsample,
   downsampleDominant,
+  mergeSimilarColors,
+  smoothMajority,
   findLoneCells,
   gridSize,
   matchCells,
   reduceColors,
   removeBackground,
+  removeLightRim,
+  trimTransparent,
   unpackRgb,
   type RgbaImage,
 } from './pattern'
@@ -129,6 +133,44 @@ describe('downsampleDominant', () => {
   it('불투명이 절반 미만이면 빈칸', () => {
     expect(downsampleDominant(fake(['K.', '..'], { K }), 1, 1)[0]).toBe(EMPTY)
   })
+  it('윤곽선 우선: 검정이 3할 이상이면 흰색이 더 많아도 검정', () => {
+    const img = fake(['KKKW', 'WWWW', 'WWWW', 'WWWW'], { K, W }) // 검정 3/16 < 0.3 → 흰색
+    expect(unpackRgb(downsampleDominant(img, 1, 1, 0.3, 30, 1)[0])).toEqual(W)
+    const img2 = fake(['KKKK', 'KWWW', 'WWWW', 'WWWW'], { K, W })
+    expect(unpackRgb(downsampleDominant(img2, 1, 1, 0.3, 30, 1)[0])).toEqual(K) // 칸 전체로 보면 검정 5/16
+    expect(unpackRgb(downsampleDominant(img2, 1, 1, 2, 30, 1)[0])).toEqual(W) // 윤곽선 우선을 끄면 최다 색
+  })
+  it('칸 가운데만 보고 고른다: 가장자리를 스치는 선은 칸을 차지하지 않는다', () => {
+    // 맨 윗줄만 검정인 4×4 칸: 가운데 2×2는 흰색 → 흰색
+    expect(unpackRgb(downsampleDominant(fake(['KKKK', 'WWWW', 'WWWW', 'WWWW'], { K, W }), 1, 1)[0])).toEqual(W)
+    // 가운데를 지나는 선 → 검정
+    expect(unpackRgb(downsampleDominant(fake(['WWWW', 'KKKK', 'WWWW', 'WWWW'], { K, W }), 1, 1)[0])).toEqual(K)
+  })
+})
+
+describe('픽셀 정리', () => {
+  const pal = toLabPalette([
+    { code: 'P1', rgb: [240, 180, 190] },
+    { code: 'P2', rgb: [236, 176, 188] }, // P1과 아주 비슷
+    { code: 'W', rgb: W },
+    { code: 'L', rgb: [228, 228, 228] }, // 흰색과 밝기 차가 커서 합치지 않음
+    { code: 'K', rgb: K },
+  ])
+  it('비슷한 색은 많이 쓰인 쪽으로 합치고, 흰색·연회색은 남긴다', () => {
+    const out = mergeSimilarColors(Int16Array.from([0, 0, 0, 1, 2, 2, 3, EMPTY]), pal, 6, 4)
+    expect([...out]).toEqual([0, 0, 0, 0, 2, 2, 3, EMPTY])
+  })
+  it('다수결: 주변 3칸 이상이 비슷한 색이면 바꾸고, 대비가 큰 칸(눈)은 그대로', () => {
+    const idx = Int16Array.from([
+      0, 0, 0,
+      0, 1, 0,
+      0, 4, 0,
+    ])
+    const out = smoothMajority(idx, 3, 3, pal, 20)
+    expect(out[4]).toBe(0)
+    const eye = Int16Array.from([0, 0, 0, 0, 4, 0, 0, 0, 0])
+    expect(smoothMajority(eye, 3, 3, pal, 20)[4]).toBe(4)
+  })
 })
 
 describe('matchCells · reduceColors', () => {
@@ -201,5 +243,23 @@ describe('buildPattern', () => {
     const owned = buildPattern(cells, 6, 4, ownedPal, { maxColors: 0, cleanLone: true })
     expect(owned.total).toBe(8)
     expect(owned.counts[0] + owned.counts[1]).toBe(8) // 파랑이 없어도 보유 색(R·W) 안에서만 고른다
+  })
+})
+
+describe('흰 테두리 · 여백', () => {
+  it('투명과 맞닿은 흰 테두리를 깊이만큼만 지운다', () => {
+    const img = fake(['.WWWWW', '.WKKKK', '.WKWWW'], { W, K })
+    const out = removeLightRim(img, 1)
+    expect(alphaAt(out, 1, 0)).toBe(0) // 투명 옆 흰색
+    expect(alphaAt(out, 2, 0)).toBe(255) // 투명에서 2칸 떨어진 흰색은 깊이 1이라 남김
+    expect(alphaAt(out, 2, 1)).toBe(255) // 검정 윤곽선은 남김
+    expect(alphaAt(out, 3, 2)).toBe(255) // 윤곽선 안쪽 흰 면은 남김
+  })
+  it('투명 여백을 잘라 낸다', () => {
+    const t = trimTransparent(fake(['....', '.RR.', '.R..', '....'], { R }))
+    expect([t.width, t.height]).toEqual([2, 2])
+    expect(alphaAt(t, 1, 1)).toBe(0)
+    const full = fake(['RR', 'RR'], { R })
+    expect(trimTransparent(full)).toBe(full)
   })
 })
