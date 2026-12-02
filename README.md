@@ -1,6 +1,6 @@
 # 비즈 도안 메이커 (MARD 221색)
 
-휴대폰·PC 브라우저용 PWA. 사진은 기기 밖으로 나가지 않습니다. 설계: PROJECT_SPEC.md (프로젝트 폴더 docs/).
+휴대폰·PC 브라우저에서 주소로 여는 웹사이트(GitHub Pages). 사진은 기기 밖으로 나가지 않습니다. 설계: PROJECT_SPEC.md (프로젝트 폴더 docs/).
 
 ## 실행
 ```
