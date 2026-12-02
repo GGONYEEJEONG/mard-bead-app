@@ -139,6 +139,7 @@ export function downsampleDominant(
   rows: number,
   outlineShare: number = PIXEL_DEFAULTS.outlineShare,
   darkL: number = PIXEL_DEFAULTS.darkL,
+  innerFrac: number = PIXEL_DEFAULTS.innerFrac,
 ): Int32Array {
   const { width: w, height: h, data } = img
   const cells = new Int32Array(cols * rows).fill(EMPTY)
@@ -155,13 +156,19 @@ export function downsampleDominant(
       bucketN.clear()
       bucketSum.clear()
       darkN.clear()
-      let op = 0, total = 0, dark = 0
+      let op = 0, total = 0, dark = 0, inner = 0
+      // 색은 칸 가운데 innerFrac 영역에서만 고른다(칸 가장자리를 스치는 선이 칸을 차지하지 않게 → 1칸 굵기 선)
+      const ix0 = x0 + ((x1 - x0) * (1 - innerFrac)) / 2, ix1 = x1 - ((x1 - x0) * (1 - innerFrac)) / 2
+      const iy0 = y0 + ((y1 - y0) * (1 - innerFrac)) / 2, iy1 = y1 - ((y1 - y0) * (1 - innerFrac)) / 2
       for (let y = y0; y < y1 && y < h; y++) {
         let p = (y * w + x0) * 4
+        const rowIn = y + 0.5 >= iy0 && y + 0.5 <= iy1
         for (let x = x0; x < x1 && x < w; x++, p += 4) {
           total++
           if (data[p + 3] < OPAQUE_ALPHA) continue
           op++
+          if (!rowIn || x + 0.5 < ix0 || x + 0.5 > ix1) continue
+          inner++
           const key = ((data[p] >> 3) << 10) | ((data[p + 1] >> 3) << 5) | (data[p + 2] >> 3)
           bucketN.set(key, (bucketN.get(key) ?? 0) + 1)
           const s = bucketSum.get(key)
@@ -177,7 +184,8 @@ export function downsampleDominant(
       }
       if (total === 0 || op * 2 < total) continue
       // 윤곽선 우선: 어두운 픽셀이 칸의 outlineShare 이상이면 어두운 색 중에서 고른다(선이 끊기지 않게)
-      const pool = dark > 0 && dark >= outlineShare * op ? darkN : bucketN
+      if (inner === 0) continue
+      const pool = dark > 0 && dark >= outlineShare * inner ? darkN : bucketN
       let bestKey = -1, bestN = 0
       for (const [k, n] of pool) if (n > bestN || (n === bestN && k < bestKey)) { bestN = n; bestKey = k }
       bestN = bucketN.get(bestKey)!
@@ -251,6 +259,8 @@ export const PIXEL_DEFAULTS = {
   outlineShare: 0.3,
   /** 어두운 픽셀 기준(Lab 밝기) */
   darkL: 30,
+  /** 칸 색은 칸 가운데 이 비율 영역에서 고른다 */
+  innerFrac: 0.5,
   /** 이보다 가까운 색(ΔE00)끼리 합친다 */
   mergeDE: 6,
   /** 밝기 차이가 이 이상이면 합치지 않는다(흰색·연회색처럼 비즈로는 구별되는 색 보호) */

@@ -133,10 +133,16 @@ describe('downsampleDominant', () => {
   })
   it('윤곽선 우선: 검정이 3할 이상이면 흰색이 더 많아도 검정', () => {
     const img = fake(['KKKW', 'WWWW', 'WWWW', 'WWWW'], { K, W }) // 검정 3/16 < 0.3 → 흰색
-    expect(unpackRgb(downsampleDominant(img, 1, 1)[0])).toEqual(W)
-    const img2 = fake(['KKKK', 'KWWW', 'WWWW', 'WWWW'], { K, W }) // 검정 5/16 ≥ 0.3 → 검정
-    expect(unpackRgb(downsampleDominant(img2, 1, 1)[0])).toEqual(K)
-    expect(unpackRgb(downsampleDominant(img2, 1, 1, 2)[0])).toEqual(W) // 끄면 최다 색
+    expect(unpackRgb(downsampleDominant(img, 1, 1, 0.3, 30, 1)[0])).toEqual(W)
+    const img2 = fake(['KKKK', 'KWWW', 'WWWW', 'WWWW'], { K, W })
+    expect(unpackRgb(downsampleDominant(img2, 1, 1, 0.3, 30, 1)[0])).toEqual(K) // 칸 전체로 보면 검정 5/16
+    expect(unpackRgb(downsampleDominant(img2, 1, 1, 2, 30, 1)[0])).toEqual(W) // 윤곽선 우선을 끄면 최다 색
+  })
+  it('칸 가운데만 보고 고른다: 가장자리를 스치는 선은 칸을 차지하지 않는다', () => {
+    // 맨 윗줄만 검정인 4×4 칸: 가운데 2×2는 흰색 → 흰색
+    expect(unpackRgb(downsampleDominant(fake(['KKKK', 'WWWW', 'WWWW', 'WWWW'], { K, W }), 1, 1)[0])).toEqual(W)
+    // 가운데를 지나는 선 → 검정
+    expect(unpackRgb(downsampleDominant(fake(['WWWW', 'KKKK', 'WWWW', 'WWWW'], { K, W }), 1, 1)[0])).toEqual(K)
   })
 })
 
