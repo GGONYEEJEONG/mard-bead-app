@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { exportPatternPng, downloadBlob } from '../lib/exportPng'
 import { cropPixels, loadImageFile, type CropRect } from '../lib/loadImage'
 import { palette } from '../lib/palette'
-import { gridSize, boardsNeeded, type PatternOptions } from '../lib/pattern'
+import { BOARD_MARGIN, gridSize, boardsNeeded, type PatternOptions } from '../lib/pattern'
 import { makePattern } from '../lib/patternClient'
 import type { RunResult } from '../lib/runPattern'
 import { SETTINGS, approxCm } from '../lib/settings'
@@ -112,7 +112,7 @@ export function PatternMaker({ active }: { active: boolean }) {
     setError('')
     try {
       const pixels = cropPixels(source.canvas, crop)
-      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim }
+      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0 }
       const ownedNow = readOwned()
       setOwned(ownedNow)
       const result = await makePattern(pixels, options, [...ownedNow])
@@ -197,6 +197,7 @@ export function PatternMaker({ active }: { active: boolean }) {
             <p className="hint">PC에서는 사진을 복사한 뒤 이 화면에서 붙여넣기(Ctrl+V)해도 돼요.</p>
             <p className="hint">사진은 이 기기 안에서만 처리하고 어디에도 보내지 않아요.</p>
             <p className="hint">다른 사람의 그림·캐릭터로 만든 도안은 개인 소장용으로만 써 주세요.</p>
+            <p className="hint">올린 이미지의 저작권 책임은 이미지를 올린 사용자에게 있으며, 이 사이트 제작자는 책임지지 않습니다.</p>
             {owned.size === 0 && <p className="notice">아직 '내 색'에 체크한 색이 없어서 221색 전체로 만든 추천 색 도안만 보여 드려요.</p>}
             {error && <p className="notice">{error}</p>}
           </div>
@@ -362,9 +363,17 @@ export function PatternMaker({ active }: { active: boolean }) {
             </label>
           )}
           <p className="size-info">
-            <b>{cols}×{rows}칸</b> · 약 {approxCm(cols)}×{approxCm(rows)}cm · {boardCells}칸 판 <b>{boards.total}장</b>
+            {sizeKey === 'board' ? (
+              <>
+                <b>{boardCells}×{boardCells}칸 판 1장</b> · 약 {approxCm(boardCells)}cm · 그림은 가운데에 최대 {boardCells - 2 * BOARD_MARGIN}칸, 사방 {BOARD_MARGIN}칸 여백
+              </>
+            ) : (
+              <>
+                <b>{cols}×{rows}칸</b> · 약 {approxCm(cols)}×{approxCm(rows)}cm · {boardCells}칸 판 <b>{boards.total}장</b>
+              </>
+            )}
           </p>
-          {removeBg && <p className="hint">배경을 지우면 남는 여백을 잘라 그림에 칸을 다 써요. 그래서 짧은 변 칸 수가 조금 달라질 수 있어요.</p>}
+          {removeBg && sizeKey !== 'board' && <p className="hint">배경을 지우면 남는 여백을 잘라 그림에 칸을 다 써요. 그래서 짧은 변 칸 수가 조금 달라질 수 있어요.</p>}
         </section>
 
         <section className="step">
@@ -379,6 +388,9 @@ export function PatternMaker({ active }: { active: boolean }) {
               허용 범위 <b>{bgTol}</b>
               <input type="range" min={SETTINGS.bgTolerance.min} max={SETTINGS.bgTolerance.max} value={bgTol} onChange={(e) => setBgTol(Number(e.target.value))} />
             </label>
+          )}
+          {removeBg && (
+            <p className="hint">배경색과 얼마나 비슷한 색까지 지울지 정해요. 배경이 덜 지워지면 올리고, 그림 가장자리까지 지워지면 내려 주세요.</p>
           )}
           <label className="switch">
             <input type="checkbox" checked={removeRim} onChange={(e) => setRemoveRim(e.target.checked)} />
@@ -451,6 +463,8 @@ function Credit() {
         CC BY 4.0
       </a>{' '}
       · 값 수정 없음
+      <br />
+      올린 이미지의 저작권 책임은 이미지를 올린 사용자에게 있으며, 이 사이트 제작자는 책임지지 않습니다.
     </footer>
   )
 }

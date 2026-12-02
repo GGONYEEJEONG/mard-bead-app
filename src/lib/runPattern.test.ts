@@ -21,6 +21,18 @@ function sample() {
 }
 
 describe('runPattern', () => {
+  it('판 맞춤: 판 크기 정사각형, 사방 1칸 여백', () => {
+    const r = runPattern(sample(), { ...opts, boardFit: 6 }, palette.colors, new Set())
+    expect([r.cols, r.rows]).toEqual([6, 6])
+    const c = r.recommended.cells
+    for (let i = 0; i < 6; i++) {
+      expect(c[i]).toBe(EMPTY) // 맨 윗줄
+      expect(c[30 + i]).toBe(EMPTY) // 맨 아랫줄
+      expect(c[i * 6]).toBe(EMPTY) // 왼쪽
+      expect(c[i * 6 + 5]).toBe(EMPTY) // 오른쪽
+    }
+    expect(r.recommended.total).toBe(16) // 그림 4×4칸
+  })
   it('내 색·추천 색 두 도안을 만들고, 보유 색이 없으면 내 색 도안은 null', () => {
     const r = runPattern(sample(), opts, palette.colors, new Set())
     expect(r.cols).toBe(4)

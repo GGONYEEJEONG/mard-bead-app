@@ -257,6 +257,35 @@ export function downsampleDominant(
   return cells
 }
 
+/** 판 맞춤 여백(사방 빈칸 줄 수) */
+export const BOARD_MARGIN = 1
+
+/** 칸 배열의 바깥쪽 빈 줄·빈 열을 잘라 낸다. 모두 빈칸이면 그대로. */
+export function trimEmptyCells(cells: Int32Array, cols: number, rows: number): { cells: Int32Array; cols: number; rows: number } {
+  let c0 = cols, r0 = rows, c1 = -1, r1 = -1
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++)
+      if (cells[r * cols + c] !== EMPTY) {
+        if (c < c0) c0 = c
+        if (c > c1) c1 = c
+        if (r < r0) r0 = r
+        if (r > r1) r1 = r
+      }
+  if (c1 < 0) return { cells, cols, rows }
+  const nc = c1 - c0 + 1, nr = r1 - r0 + 1
+  const out = new Int32Array(nc * nr)
+  for (let r = 0; r < nr; r++) out.set(cells.subarray((r + r0) * cols + c0, (r + r0) * cols + c0 + nc), r * nc)
+  return { cells: out, cols: nc, rows: nr }
+}
+
+/** 칸 배열을 W×H 판 가운데에 놓는다(나머지는 빈칸). 남는 칸이 홀수면 왼쪽·위쪽이 1칸 적다. */
+export function centerOnBoard(cells: Int32Array, cols: number, rows: number, W: number, H: number): Int32Array {
+  const out = new Int32Array(W * H).fill(EMPTY)
+  const ox = Math.floor((W - cols) / 2), oy = Math.floor((H - rows) / 2)
+  for (let r = 0; r < rows; r++) out.set(cells.subarray(r * cols, r * cols + cols), (r + oy) * W + ox)
+  return out
+}
+
 export function unpackRgb(v: number): Rgb {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
@@ -452,6 +481,8 @@ export interface PatternOptions {
   bgTolerance: number
   /** 흰 스티커 테두리 지우기 */
   removeRim: boolean
+  /** 판 맞춤: 0이 아니면 결과를 이 칸 수의 정사각형 판으로 만들고, 그림은 가운데에 사방 BOARD_MARGIN칸 여백을 두고 넣는다 */
+  boardFit?: number
   /** 칸 색 정하기: average=영역 평균(사진에 유리), dominant=최다 색(그림의 회색 번짐 방지) */
   sampling: 'average' | 'dominant'
 }

@@ -11,6 +11,9 @@ import {
   gridSize,
   removeBackground,
   removeLightRim,
+  trimEmptyCells,
+  centerOnBoard,
+  BOARD_MARGIN,
   trimTransparent,
   type LoneCell,
   type PatternOptions,
@@ -67,8 +70,21 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   if (opts.removeRim) src = removeLightRim(src, Math.max(2, Math.round(Math.max(img.width, img.height) * RIM_DEPTH)))
   // 투명 여백을 잘라 칸을 그림에 다 쓴다
   src = trimTransparent(src)
-  const [cols, rows] = gridSize(src.width, src.height, opts.longSide)
-  const cells = opts.sampling === 'dominant' ? downsampleDominant(src, cols, rows) : downsample(src, cols, rows)
+  const fit = opts.boardFit ?? 0
+  const long = fit > 0 ? Math.max(1, fit - 2 * BOARD_MARGIN) : opts.longSide
+  const [gc, gr] = gridSize(src.width, src.height, long)
+  const sampled = opts.sampling === 'dominant' ? downsampleDominant(src, gc, gr) : downsample(src, gc, gr)
+  // 가장자리 빈 줄은 잘라 낸다(그림이 절반 미만인 가장자리 칸)
+  const trimmed = trimEmptyCells(sampled, gc, gr)
+  let cells = trimmed.cells
+  let cols = trimmed.cols
+  let rows = trimmed.rows
+  if (fit > 0) {
+    // 판 한 장 크기로, 그림은 가운데에 사방 여백을 두고
+    cells = centerOnBoard(cells, cols, rows, fit, fit)
+    cols = fit
+    rows = fit
+  }
 
   const toGlobal = (map: number[], res: ReturnType<typeof buildPattern>): PatternData => {
     const g = new Int16Array(res.cells.length)
