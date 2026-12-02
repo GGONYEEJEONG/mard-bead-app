@@ -41,7 +41,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [owned, setOwned] = useState<Set<string>>(readOwned)
   const [source, setSource] = useState<Source | null>(null)
   const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, w: 1, h: 1 })
-  const [sizeKey, setSizeKey] = useState<string>('m')
+  const [sizeKey, setSizeKey] = useState<string>('board')
   const [custom, setCustom] = useState('120')
   const [maxColors, setMaxColors] = useState<number>(0)
   const [cleanLone, setCleanLone] = useState(true)
@@ -95,11 +95,12 @@ export function PatternMaker({ active }: { active: boolean }) {
   }, [active, openFile])
 
   const longSide = useMemo(() => {
+    if (sizeKey === 'board') return boardCells
     const preset = SETTINGS.wallSizes.find((s) => s.key === sizeKey)
     if (preset) return preset.cells
     const n = Math.round(Number(custom))
     return Number.isFinite(n) ? Math.min(SETTINGS.customMax, Math.max(SETTINGS.customMin, n)) : SETTINGS.customMin
-  }, [sizeKey, custom])
+  }, [sizeKey, custom, boardCells])
 
   const [cols, rows] = gridSize(Math.max(1, crop.w), Math.max(1, crop.h), longSide)
   const boards = boardsNeeded(cols, rows, boardCells)
@@ -340,6 +341,9 @@ export function PatternMaker({ active }: { active: boolean }) {
         <section className="step">
           <h2>2. 크기 (긴 변 칸 수)</h2>
           <div className="choice">
+            <button type="button" className={sizeKey === 'board' ? 'tab is-active' : 'tab'} aria-pressed={sizeKey === 'board'} onClick={() => setSizeKey('board')}>
+              1판 {boardCells}칸
+            </button>
             {SETTINGS.wallSizes.map((s) => (
               <button key={s.key} type="button" className={sizeKey === s.key ? 'tab is-active' : 'tab'} aria-pressed={sizeKey === s.key} onClick={() => setSizeKey(s.key)}>
                 {s.label} {s.cells}칸
