@@ -47,7 +47,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [cleanLone, setCleanLone] = useState(true)
   const [removeBg, setRemoveBg] = useState(true)
   const [bgTol, setBgTol] = useState<number>(SETTINGS.bgTolerance.default)
-  const [sampling, setSampling] = useState<PatternOptions['sampling']>('average')
+  const [sampling, setSampling] = useState<PatternOptions['sampling']>('dominant')
   const [boardCells, setBoardCells] = useState<number>(SETTINGS.boardCells)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -392,11 +392,11 @@ export function PatternMaker({ active }: { active: boolean }) {
           <div className="field-row">
             <span>칸 색 정하기</span>
             <div className="choice">
-              <button type="button" className={sampling === 'average' ? 'tab is-active' : 'tab'} aria-pressed={sampling === 'average'} onClick={() => setSampling('average')}>
-                평균 (사진)
-              </button>
               <button type="button" className={sampling === 'dominant' ? 'tab is-active' : 'tab'} aria-pressed={sampling === 'dominant'} onClick={() => setSampling('dominant')}>
                 최다 색 (그림)
+              </button>
+              <button type="button" className={sampling === 'average' ? 'tab is-active' : 'tab'} aria-pressed={sampling === 'average'} onClick={() => setSampling('average')}>
+                평균 (사진)
               </button>
             </div>
           </div>
