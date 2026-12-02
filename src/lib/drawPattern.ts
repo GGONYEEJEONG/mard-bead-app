@@ -33,7 +33,7 @@ export function patternCanvasSize(o: Pick<DrawOptions, 'cols' | 'rows' | 'cellPx
 export const MAX_CANVAS_SIDE = 4096
 
 /** 화면용 칸 크기: 확대해서 색번호를 읽을 수 있게 하되 캔버스 한도 안에서. */
-export function pickCellPx(cols: number, rows: number, preferred = 28): number {
+export function pickCellPx(cols: number, rows: number, preferred = 24): number {
   const longSide = Math.max(cols, rows) + 2.8
   return Math.max(6, Math.min(preferred, Math.floor(MAX_CANVAS_SIDE / longSide)))
 }
@@ -92,19 +92,7 @@ export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offse
       }
   }
 
-  // 색번호
-  if (o.showCodes && s >= 14) {
-    ctx.font = `700 ${Math.round(s * 0.36)}px ui-sans-serif, system-ui, sans-serif`
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    for (let r = 0; r < rows; r++)
-      for (let c = 0; c < cols; c++) {
-        const v = cells[r * cols + c]
-        if (v === EMPTY) continue
-        ctx.fillStyle = isLight(colors[v].rgb) ? 'rgba(0,0,0,.78)' : 'rgba(255,255,255,.9)'
-        ctx.fillText(colors[v].code, ox + c * s + s / 2, oy + r * s + s / 2 + 0.5)
-      }
-  }
+  if (o.showCodes) drawCodes(ctx, o, offsetX, offsetY)
 
   // 칸 선
   ctx.lineWidth = 1
@@ -155,5 +143,26 @@ export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offse
     ctx.fillText(String(r), ox - m / 2, y)
     ctx.fillText(String(r), ox + W + m / 2, y)
   }
+  ctx.restore()
+}
+
+/** 칸마다 색번호 글자(화면에선 확대했을 때만 겹쳐 보여 준다). */
+export function drawCodes(ctx: CanvasRenderingContext2D, o: DrawOptions, offsetX = 0, offsetY = 0) {
+  const { cols, rows, cells, colors, cellPx: s } = o
+  if (s < 14) return
+  const m = marginPx(s)
+  const ox = offsetX + m
+  const oy = offsetY + m
+  ctx.save()
+  ctx.font = `700 ${Math.round(s * 0.36)}px ui-sans-serif, system-ui, sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const v = cells[r * cols + c]
+      if (v === EMPTY) continue
+      ctx.fillStyle = isLight(colors[v].rgb) ? 'rgba(0,0,0,.78)' : 'rgba(255,255,255,.9)'
+      ctx.fillText(colors[v].code, ox + c * s + s / 2, oy + r * s + s / 2 + 0.5)
+    }
   ctx.restore()
 }

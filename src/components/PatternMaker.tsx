@@ -1,0 +1,445 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { exportPatternPng, downloadBlob } from '../lib/exportPng'
+import { cropPixels, loadImageFile, type CropRect } from '../lib/loadImage'
+import { palette } from '../lib/palette'
+import { gridSize, boardsNeeded, type PatternOptions } from '../lib/pattern'
+import { makePattern } from '../lib/patternClient'
+import type { RunResult } from '../lib/runPattern'
+import { SETTINGS, approxCm } from '../lib/settings'
+import { summarize } from '../lib/summary'
+import { STORAGE_KEY, parseStored } from '../store/inventory'
+import { BeadList } from './BeadList'
+import { CropBox } from './CropBox'
+import { PatternGrid } from './PatternGrid'
+
+const validCodes = new Set(palette.colors.map((c) => c.code))
+
+function readOwned(): Set<string> {
+  try {
+    return parseStored(localStorage.getItem(STORAGE_KEY), validCodes)
+  } catch {
+    return new Set()
+  }
+}
+
+interface Source {
+  canvas: HTMLCanvasElement
+  url: string
+  name: string
+}
+
+interface Made {
+  result: RunResult
+  owned: Set<string>
+  boardCells: number
+  originalUrl: string
+}
+
+type Which = 'mine' | 'recommended'
+
+export function PatternMaker({ active }: { active: boolean }) {
+  const [owned, setOwned] = useState<Set<string>>(readOwned)
+  const [source, setSource] = useState<Source | null>(null)
+  const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, w: 1, h: 1 })
+  const [sizeKey, setSizeKey] = useState<string>('m')
+  const [custom, setCustom] = useState('120')
+  const [maxColors, setMaxColors] = useState<number>(0)
+  const [cleanLone, setCleanLone] = useState(true)
+  const [removeBg, setRemoveBg] = useState(true)
+  const [bgTol, setBgTol] = useState<number>(SETTINGS.bgTolerance.default)
+  const [sampling, setSampling] = useState<PatternOptions['sampling']>('average')
+  const [boardCells, setBoardCells] = useState<number>(SETTINGS.boardCells)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [made, setMade] = useState<Made | null>(null)
+  const [screen, setScreen] = useState<'setup' | 'result'>('setup')
+  const [which, setWhich] = useState<Which>('mine')
+  const [showOriginal, setShowOriginal] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const topRef = useRef<HTMLDivElement>(null)
+
+  // '내 색' 탭에서 바꾼 보유 색을 돌아올 때 다시 읽는다
+  useEffect(() => {
+    if (active) setOwned(readOwned())
+  }, [active])
+
+  const openFile = useCallback(async (file: Blob, name = '사진') => {
+    setError('')
+    try {
+      const canvas = await loadImageFile(file, SETTINGS.maxImageSide)
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
+      setSource((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url)
+        return { canvas, url: blob ? URL.createObjectURL(blob) : '', name }
+      })
+      setCrop({ x: 0, y: 0, w: canvas.width, h: canvas.height })
+      setMade(null)
+      setScreen('setup')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [])
+
+  // 붙여넣기(Ctrl+V)
+  useEffect(() => {
+    if (!active) return
+    const onPaste = (e: ClipboardEvent) => {
+      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
+      if (file) {
+        e.preventDefault()
+        void openFile(file, '붙여넣은 사진')
+      }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [active, openFile])
+
+  const longSide = useMemo(() => {
+    const preset = SETTINGS.wallSizes.find((s) => s.key === sizeKey)
+    if (preset) return preset.cells
+    const n = Math.round(Number(custom))
+    return Number.isFinite(n) ? Math.min(SETTINGS.customMax, Math.max(SETTINGS.customMin, n)) : SETTINGS.customMin
+  }, [sizeKey, custom])
+
+  const [cols, rows] = gridSize(Math.max(1, crop.w), Math.max(1, crop.h), longSide)
+  const boards = boardsNeeded(cols, rows, boardCells)
+
+  const make = async () => {
+    if (!source) return
+    setBusy(true)
+    setError('')
+    try {
+      const pixels = cropPixels(source.canvas, crop)
+      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling }
+      const ownedNow = readOwned()
+      setOwned(ownedNow)
+      const result = await makePattern(pixels, options, [...ownedNow])
+      // 원본 비교용: 자른 영역 이미지
+      const c = document.createElement('canvas')
+      c.width = pixels.width
+      c.height = pixels.height
+      c.getContext('2d')!.putImageData(pixels, 0, 0)
+      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'))
+      setMade((prev) => {
+        if (prev) URL.revokeObjectURL(prev.originalUrl)
+        return { result, owned: ownedNow, boardCells, originalUrl: blob ? URL.createObjectURL(blob) : '' }
+      })
+      setWhich(result.mine ? 'mine' : 'recommended')
+      setShowOriginal(false)
+      setScreen('result')
+      topRef.current?.scrollIntoView({ block: 'start' })
+    } catch (e) {
+      setError(`도안을 만들지 못했어요. ${(e as Error).message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const view = made ? (which === 'mine' && made.result.mine ? made.result.mine : made.result.recommended) : null
+  const summary = useMemo(
+    () => (made && view ? summarize(view, made.result.cols, made.result.rows, palette.colors, made.owned, made.boardCells) : null),
+    [made, view],
+  )
+  const missingFn = useMemo(() => {
+    // 보유 색이 하나도 없으면 모든 칸이 '없는 색'이라 표시하지 않는다
+    if (!made || which !== 'recommended' || made.owned.size === 0) return undefined
+    return (i: number) => !made.owned.has(palette.colors[i].code)
+  }, [made, which])
+  const ownedChanged = made && (owned.size !== made.owned.size || [...owned].some((c) => !made.owned.has(c)))
+
+  const savePng = async () => {
+    if (!made || !view || !summary) return
+    setSaving(true)
+    try {
+      const label = which === 'mine' ? '내 색' : '추천 색'
+      const blob = await exportPatternPng({
+        title: `벽 부착 도안 (${label})`,
+        cols: made.result.cols,
+        rows: made.result.rows,
+        cells: view.cells,
+        colors: palette.colors,
+        boardCells: made.boardCells,
+        missing: missingFn,
+        summary,
+      })
+      downloadBlob(blob, `bead-pattern-${made.result.cols}x${made.result.rows}-${which === 'mine' ? 'mine' : 'recommended'}.png`)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // ───────── 화면 ─────────
+
+  if (!source) {
+    return (
+      <div className="maker" ref={topRef}>
+        <header className="top">
+          <div className="top-row">
+            <h1>도안 만들기</h1>
+            <p className="summary">벽 부착</p>
+          </div>
+        </header>
+        <main>
+          <div className="upload">
+            <p className="upload-lead">사진이나 그림을 올리면 MARD 비즈 도안으로 바꿔 드려요.</p>
+            <label className="btn primary file-btn wide">
+              사진 고르기
+              <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f, f.name); e.target.value = '' }} />
+            </label>
+            <label className="btn file-btn wide">
+              카메라로 찍기
+              <input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f, '카메라 사진'); e.target.value = '' }} />
+            </label>
+            <p className="hint">PC에서는 사진을 복사한 뒤 이 화면에서 붙여넣기(Ctrl+V)해도 돼요.</p>
+            <p className="hint">사진은 이 기기 안에서만 처리하고 어디에도 보내지 않아요.</p>
+            <p className="hint">다른 사람의 그림·캐릭터로 만든 도안은 개인 소장용으로만 써 주세요.</p>
+            {owned.size === 0 && <p className="notice">아직 '내 색'에 체크한 색이 없어서 221색 전체로 만든 추천 색 도안만 보여 드려요.</p>}
+            {error && <p className="notice">{error}</p>}
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  if (screen === 'result' && made && view && summary) {
+    const r = made.result
+    return (
+      <div className="maker" ref={topRef}>
+        <header className="top">
+          <div className="top-row">
+            <button type="button" className="btn small" onClick={() => setScreen('setup')}>‹ 설정</button>
+            <h1>도안</h1>
+            <button type="button" className="btn small primary-solid" onClick={savePng} disabled={saving}>
+              {saving ? '만드는 중…' : 'PNG 저장'}
+            </button>
+          </div>
+          <nav className="tabs seg" aria-label="도안 종류">
+            <button type="button" className={which === 'mine' ? 'tab is-active' : 'tab'} aria-pressed={which === 'mine'} disabled={!r.mine} onClick={() => setWhich('mine')}>
+              내 색 도안
+            </button>
+            <button type="button" className={which === 'recommended' ? 'tab is-active' : 'tab'} aria-pressed={which === 'recommended'} onClick={() => setWhich('recommended')}>
+              추천 색 도안
+            </button>
+          </nav>
+        </header>
+        <main>
+          {!r.mine && <p className="notice">'내 색'에 체크한 색이 없어 추천 색 도안만 만들었어요.</p>}
+          {ownedChanged && (
+            <p className="notice">
+              보유 색이 바뀌었어요.{' '}
+              <button type="button" className="link-btn" onClick={make} disabled={busy}>다시 만들기</button>
+            </p>
+          )}
+
+          <PatternGrid
+            cols={r.cols}
+            rows={r.rows}
+            cells={view.cells}
+            colors={palette.colors}
+            boardCells={made.boardCells}
+            missing={missingFn}
+            original={made.originalUrl}
+            showOriginal={showOriginal}
+          />
+          <div className="row-actions">
+            <label className="switch">
+              <input type="checkbox" checked={showOriginal} onChange={(e) => setShowOriginal(e.target.checked)} />
+              <span className="switch-track" aria-hidden="true" />
+              원본 보기
+            </label>
+            <span className="legend-note">
+              {made.boardCells}칸 판 경계는 <b className="blue">파란 점선</b>
+              {missingFn && <>, 없는 색은 <b className="red">빨간 모서리</b></>}
+            </span>
+          </div>
+
+          <section className="card summary-card" aria-label="도안 결과 요약">
+            <h2>도안 결과 요약</h2>
+            <p>
+              벽 부착 · <b>{summary.cols}×{summary.rows}칸</b> · 약 {summary.widthCm}×{summary.heightCm}cm · {made.boardCells}칸 판{' '}
+              <b>{summary.boards.total}장</b>
+              {summary.boards.total > 1 && ` (가로 ${summary.boards.across} × 세로 ${summary.boards.down})`}
+            </p>
+            <p>
+              색 <b>{summary.used.length}개</b> · 비즈 <b>{summary.total.toLocaleString('ko-KR')}알</b>
+            </p>
+            <p>
+              없는 색:{' '}
+              {summary.missing.length ? <span className="red">{summary.missing.map((u) => u.code).join(', ')}</span> : '없음'}
+            </p>
+            <p>
+              1,000알 넘는 색:{' '}
+              {summary.overSet.length ? <span className="red">{summary.overSet.map((u) => `${u.code}(${u.count.toLocaleString('ko-KR')})`).join(', ')}</span> : '없음'}
+            </p>
+            <p>
+              손볼 곳:{' '}
+              {summary.fixCount
+                ? `${summary.fixes.join(', ')}${summary.fixCount > summary.fixes.length ? ` 외 ${summary.fixCount - summary.fixes.length}곳` : ''} — 혼자 떨어진 1칸이에요. 눈·점이면 그대로 두고, 아니면 옆 색으로 바꿔 주세요.`
+                : '없음'}
+            </p>
+            {view.cleaned > 0 && <p className="muted">외톨이 정리로 {view.cleaned}칸을 주변 색으로 바꿨어요.</p>}
+            {summary.boards.total > 1 && (
+              <p className="muted">다림질: 판을 이어 붙인 채 다림질 종이를 덮고 한 번에 다리면 판 사이 이음새가 튼튼해요.</p>
+            )}
+            <p className="muted">cm는 판마다 칸 간격이 조금 달라 대략값이에요. 계산 {Math.round(r.ms).toLocaleString('ko-KR')}ms.</p>
+          </section>
+
+          {which === 'recommended' && summary.missing.length > 0 && (
+            <section className="card">
+              <h2>사면 좋은 색 <span className="muted">{summary.missing.length}색</span></h2>
+              <BeadList items={summary.missing} colors={palette.colors} />
+            </section>
+          )}
+
+          <section className="card">
+            <h2>
+              비즈 목록 <span className="muted">총 {summary.total.toLocaleString('ko-KR')}알</span>
+            </h2>
+            <BeadList items={summary.used} colors={palette.colors} />
+          </section>
+          {error && <p className="notice">{error}</p>}
+          <Credit />
+        </main>
+      </div>
+    )
+  }
+
+  // 설정 화면
+  return (
+    <div className="maker" ref={topRef}>
+      <header className="top">
+        <div className="top-row">
+          <h1>도안 만들기</h1>
+          {made && (
+            <button type="button" className="btn small" onClick={() => setScreen('result')}>
+              도안 보기 ›
+            </button>
+          )}
+        </div>
+      </header>
+      <main>
+        <section className="step">
+          <div className="step-head">
+            <h2>1. 자를 영역</h2>
+            <div className="step-actions">
+              <button type="button" className="btn small" onClick={() => setCrop({ x: 0, y: 0, w: source.canvas.width, h: source.canvas.height })}>
+                전체
+              </button>
+              <label className="btn small file-btn">
+                다른 사진
+                <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f, f.name); e.target.value = '' }} />
+              </label>
+            </div>
+          </div>
+          <CropBox src={source.url} imgW={source.canvas.width} imgH={source.canvas.height} rect={crop} onChange={setCrop} />
+          <p className="hint">네모 안을 끌면 이동, 모서리를 끌면 크기 조절, 바깥을 끌면 새로 그려요.</p>
+        </section>
+
+        <section className="step">
+          <h2>2. 크기 (긴 변 칸 수)</h2>
+          <div className="choice">
+            {SETTINGS.wallSizes.map((s) => (
+              <button key={s.key} type="button" className={sizeKey === s.key ? 'tab is-active' : 'tab'} aria-pressed={sizeKey === s.key} onClick={() => setSizeKey(s.key)}>
+                {s.label} {s.cells}칸
+              </button>
+            ))}
+            <button type="button" className={sizeKey === 'custom' ? 'tab is-active' : 'tab'} aria-pressed={sizeKey === 'custom'} onClick={() => setSizeKey('custom')}>
+              직접
+            </button>
+          </div>
+          {sizeKey === 'custom' && (
+            <label className="field">
+              긴 변
+              <input type="number" inputMode="numeric" min={SETTINGS.customMin} max={SETTINGS.customMax} value={custom} onChange={(e) => setCustom(e.target.value)} />
+              칸 ({SETTINGS.customMin}~{SETTINGS.customMax})
+            </label>
+          )}
+          <p className="size-info">
+            <b>{cols}×{rows}칸</b> · 약 {approxCm(cols)}×{approxCm(rows)}cm · {boardCells}칸 판 <b>{boards.total}장</b>
+          </p>
+        </section>
+
+        <section className="step">
+          <h2>3. 옵션</h2>
+          <label className="switch">
+            <input type="checkbox" checked={removeBg} onChange={(e) => setRemoveBg(e.target.checked)} />
+            <span className="switch-track" aria-hidden="true" />
+            배경 지우기 (배경은 빈칸)
+          </label>
+          {removeBg && (
+            <label className="field slider">
+              허용 범위 <b>{bgTol}</b>
+              <input type="range" min={SETTINGS.bgTolerance.min} max={SETTINGS.bgTolerance.max} value={bgTol} onChange={(e) => setBgTol(Number(e.target.value))} />
+            </label>
+          )}
+          <label className="switch">
+            <input type="checkbox" checked={cleanLone} onChange={(e) => setCleanLone(e.target.checked)} />
+            <span className="switch-track" aria-hidden="true" />
+            외톨이 비즈 정리
+          </label>
+          <div className="field-row">
+            <span>최대 색 수</span>
+            <div className="choice">
+              {SETTINGS.maxColorChoices.map((n) => (
+                <button key={n} type="button" className={maxColors === n ? 'tab is-active' : 'tab'} aria-pressed={maxColors === n} onClick={() => setMaxColors(n)}>
+                  {n === 0 ? '자동' : n}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field-row">
+            <span>칸 색 정하기</span>
+            <div className="choice">
+              <button type="button" className={sampling === 'average' ? 'tab is-active' : 'tab'} aria-pressed={sampling === 'average'} onClick={() => setSampling('average')}>
+                평균 (사진)
+              </button>
+              <button type="button" className={sampling === 'dominant' ? 'tab is-active' : 'tab'} aria-pressed={sampling === 'dominant'} onClick={() => setSampling('dominant')}>
+                최다 색 (그림)
+              </button>
+            </div>
+          </div>
+          <div className="field-row">
+            <span>판 칸 수</span>
+            <div className="choice">
+              {SETTINGS.boardChoices.map((n) => (
+                <button key={n} type="button" className={boardCells === n ? 'tab is-active' : 'tab'} aria-pressed={boardCells === n} onClick={() => setBoardCells(n)}>
+                  {n}칸
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="hint">
+            {owned.size > 0 ? `보유 ${owned.size}색으로 만든 '내 색 도안'과 221색 '추천 색 도안'을 함께 만들어요.` : "보유 색이 없어 221색 '추천 색 도안'만 만들어요."}
+          </p>
+        </section>
+
+        {error && <p className="notice">{error}</p>}
+        <div className="make-bar">
+          <button type="button" className="btn primary wide" onClick={make} disabled={busy}>
+            {busy ? '만드는 중…' : '도안 만들기'}
+          </button>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+function Credit() {
+  return (
+    <footer className="credit">
+      색은 화면용 근사값이라 실제 비즈와 다를 수 있습니다.
+      <br />
+      Color data from{' '}
+      <a href="https://beiyapd.com/color-data" target="_blank" rel="noreferrer">
+        beiyapd.com/color-data
+      </a>{' '}
+      ·{' '}
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
+        CC BY 4.0
+      </a>{' '}
+      · 값 수정 없음
+    </footer>
+  )
+}
