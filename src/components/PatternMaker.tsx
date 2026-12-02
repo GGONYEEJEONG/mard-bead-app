@@ -197,6 +197,7 @@ export function PatternMaker({ active }: { active: boolean }) {
             <p className="hint">PC에서는 사진을 복사한 뒤 이 화면에서 붙여넣기(Ctrl+V)해도 돼요.</p>
             <p className="hint">사진은 이 기기 안에서만 처리하고 어디에도 보내지 않아요.</p>
             <p className="hint">다른 사람의 그림·캐릭터로 만든 도안은 개인 소장용으로만 써 주세요.</p>
+            <p className="hint">올린 이미지의 저작권 책임은 이미지를 올린 사용자에게 있으며, 이 사이트 제작자는 책임지지 않습니다.</p>
             {owned.size === 0 && <p className="notice">아직 '내 색'에 체크한 색이 없어서 221색 전체로 만든 추천 색 도안만 보여 드려요.</p>}
             {error && <p className="notice">{error}</p>}
           </div>
@@ -451,6 +452,8 @@ function Credit() {
         CC BY 4.0
       </a>{' '}
       · 값 수정 없음
+      <br />
+      올린 이미지의 저작권 책임은 이미지를 올린 사용자에게 있으며, 이 사이트 제작자는 책임지지 않습니다.
     </footer>
   )
 }
