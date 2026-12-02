@@ -57,6 +57,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [which, setWhich] = useState<Which>('mine')
   const [showOriginal, setShowOriginal] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
   const topRef = useRef<HTMLDivElement>(null)
 
   // '내 색' 탭에서 바꾼 보유 색을 돌아올 때 다시 읽는다
@@ -93,6 +94,25 @@ export function PatternMaker({ active }: { active: boolean }) {
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
+  }, [active, openFile])
+
+  // 화면 어디에 떨어뜨려도 브라우저가 사진을 새 창으로 열지 않고 여기로 넣는다
+  useEffect(() => {
+    if (!active) return
+    const over = (e: DragEvent) => e.preventDefault()
+    const drop = (e: DragEvent) => {
+      e.preventDefault()
+      setDragOver(false)
+      const file = [...(e.dataTransfer?.files ?? [])].find((f) => f.type.startsWith('image/'))
+      if (file) void openFile(file, file.name)
+      else if (e.dataTransfer?.files.length) setError('사진(이미지) 파일만 넣을 수 있어요.')
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('drop', drop)
+    }
   }, [active, openFile])
 
   const longSide = useMemo(() => {
@@ -173,44 +193,81 @@ export function PatternMaker({ active }: { active: boolean }) {
   }
 
   // ───────── 화면 ─────────
+  // 넓은 화면(PC): 왼쪽 = 사진 끌어 놓기·자르기, 오른쪽 = 크기·옵션·결과. 좁은 화면(휴대폰): 위아래 한 줄.
 
+  const pickInput = (label: string, cls: string, capture?: 'environment') => (
+    <label className={cls}>
+      {label}
+      <input type="file" accept="image/*" capture={capture} onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f, f.name); e.target.value = '' }} />
+    </label>
+  )
+
+  const dropZone = (
+    <div
+      className={`drop${dragOver ? ' is-over' : ''}${source ? ' is-compact' : ''}`}
+      onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+      onDragLeave={() => setDragOver(false)}
+    >
+      <svg viewBox="0 0 24 24" width={source ? 22 : 36} height={source ? 22 : 36} aria-hidden="true">
+        <path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 005.5 20h13a1.5 1.5 0 001.5-1.5V15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <p className="drop-title">{source ? '다른 사진을 여기로 끌어 놓기' : '사진을 여기로 끌어 놓으세요'}</p>
+      <div className="drop-actions">
+        {pickInput('사진 고르기', 'btn small primary-solid file-btn')}
+        {pickInput('카메라', 'btn small file-btn', 'environment')}
+      </div>
+      {!source && <p className="hint">붙여넣기(Ctrl+V)도 돼요. 사진은 이 기기 안에서만 처리하고 어디에도 보내지 않아요.</p>}
+    </div>
+  )
+
+  const cropSection = source && (
+    <section className="step">
+      <div className="step-head">
+        <h2>1. 자를 영역</h2>
+        <button type="button" className="btn small" onClick={() => setCrop({ x: 0, y: 0, w: source.canvas.width, h: source.canvas.height })}>
+          전체
+        </button>
+      </div>
+      <CropBox src={source.url} imgW={source.canvas.width} imgH={source.canvas.height} rect={crop} onChange={setCrop} />
+      <p className="hint">네모 안을 끌면 이동, 모서리를 끌면 크기 조절, 바깥을 끌면 새로 그려요.</p>
+    </section>
+  )
+
+  const isResult = screen === 'result' && !!made && !!view && !!summary
+  const left = (
+    <aside className={`maker-left${isResult ? ' is-result' : ''}`}>
+      {dropZone}
+      {cropSection}
+      {isResult && (
+        <button type="button" className="btn primary wide only-wide" onClick={make} disabled={busy}>
+          {busy ? '만드는 중…' : '이 설정으로 다시 만들기'}
+        </button>
+      )}
+    </aside>
+  )
+
+  let header: React.ReactNode
+  let right: React.ReactNode
   if (!source) {
-    return (
-      <div className="maker" ref={topRef}>
-        <header className="top">
-          <div className="top-row">
-            <h1>도안 만들기</h1>
-            <p className="summary">벽 부착</p>
-          </div>
-        </header>
-        <main>
-          <div className="upload">
-            <p className="upload-lead">사진이나 그림을 올리면 MARD 비즈 도안으로 바꿔 드려요.</p>
-            <label className="btn primary file-btn wide">
-              사진 고르기
-              <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f, f.name); e.target.value = '' }} />
-            </label>
-            <label className="btn file-btn wide">
-              카메라로 찍기
-              <input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f, '카메라 사진'); e.target.value = '' }} />
-            </label>
-            <p className="hint">PC에서는 사진을 복사한 뒤 이 화면에서 붙여넣기(Ctrl+V)해도 돼요.</p>
-            <p className="hint">사진은 이 기기 안에서만 처리하고 어디에도 보내지 않아요.</p>
-            <p className="hint">다른 사람의 그림·캐릭터로 만든 도안은 개인 소장용으로만 써 주세요.</p>
-            <p className="hint">올린 이미지의 저작권 책임은 이미지를 올린 사용자에게 있으며, 이 사이트 제작자는 책임지지 않습니다.</p>
-            {owned.size === 0 && <p className="notice">아직 '내 색'에 체크한 색이 없어서 221색 전체로 만든 추천 색 도안만 보여 드려요.</p>}
-            {error && <p className="notice">{error}</p>}
-          </div>
-        </main>
+    header = (
+      <div className="top-row">
+        <h1>도안 만들기</h1>
+        <p className="summary">벽 부착</p>
       </div>
     )
-  }
-
-  if (screen === 'result' && made && view && summary) {
+    right = (
+      <div className="upload">
+        <p className="upload-lead">사진이나 그림을 올리면 MARD 비즈 도안으로 바꿔 드려요.</p>
+        <p className="hint">다른 사람의 그림·캐릭터로 만든 도안은 개인 소장용으로만 써 주세요.</p>
+        <p className="hint">올린 이미지의 저작권 책임은 이미지를 올린 사용자에게 있으며, 이 사이트 제작자는 책임지지 않습니다.</p>
+        {owned.size === 0 && <p className="notice">아직 '내 색'에 체크한 색이 없어서 221색 전체로 만든 추천 색 도안만 보여 드려요.</p>}
+        {error && <p className="notice">{error}</p>}
+      </div>
+    )
+  } else if (isResult && made && view && summary) {
     const r = made.result
-    return (
-      <div className="maker" ref={topRef}>
-        <header className="top">
+    header = (
+      <>
           <div className="top-row">
             <button type="button" className="btn small" onClick={() => setScreen('setup')}>‹ 설정</button>
             <h1>도안</h1>
@@ -226,8 +283,10 @@ export function PatternMaker({ active }: { active: boolean }) {
               추천 색 도안
             </button>
           </nav>
-        </header>
-        <main>
+      </>
+    )
+    right = (
+      <>
           {!r.mine && <p className="notice">'내 색'에 체크한 색이 없어 추천 색 도안만 만들었어요.</p>}
           {ownedChanged && (
             <p className="notice">
@@ -304,42 +363,21 @@ export function PatternMaker({ active }: { active: boolean }) {
           </section>
           {error && <p className="notice">{error}</p>}
           <Credit />
-        </main>
+      </>
+    )
+  } else {
+    header = (
+      <div className="top-row">
+        <h1>도안 만들기</h1>
+        {made && (
+          <button type="button" className="btn small" onClick={() => setScreen('result')}>
+            도안 보기 ›
+          </button>
+        )}
       </div>
     )
-  }
-
-  // 설정 화면
-  return (
-    <div className="maker" ref={topRef}>
-      <header className="top">
-        <div className="top-row">
-          <h1>도안 만들기</h1>
-          {made && (
-            <button type="button" className="btn small" onClick={() => setScreen('result')}>
-              도안 보기 ›
-            </button>
-          )}
-        </div>
-      </header>
-      <main>
-        <section className="step">
-          <div className="step-head">
-            <h2>1. 자를 영역</h2>
-            <div className="step-actions">
-              <button type="button" className="btn small" onClick={() => setCrop({ x: 0, y: 0, w: source.canvas.width, h: source.canvas.height })}>
-                전체
-              </button>
-              <label className="btn small file-btn">
-                다른 사진
-                <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f, f.name); e.target.value = '' }} />
-              </label>
-            </div>
-          </div>
-          <CropBox src={source.url} imgW={source.canvas.width} imgH={source.canvas.height} rect={crop} onChange={setCrop} />
-          <p className="hint">네모 안을 끌면 이동, 모서리를 끌면 크기 조절, 바깥을 끌면 새로 그려요.</p>
-        </section>
-
+    right = (
+      <>
         <section className="step">
           <h2>2. 크기 (긴 변 칸 수)</h2>
           <div className="choice">
@@ -444,7 +482,17 @@ export function PatternMaker({ active }: { active: boolean }) {
             {busy ? '만드는 중…' : '도안 만들기'}
           </button>
         </div>
-      </main>
+      </>
+    )
+  }
+
+  return (
+    <div className="maker" ref={topRef}>
+      <header className="top">{header}</header>
+      <div className="maker-cols">
+        {left}
+        <main className="maker-right">{right}</main>
+      </div>
     </div>
   )
 }

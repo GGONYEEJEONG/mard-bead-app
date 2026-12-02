@@ -252,3 +252,30 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
 .bead-badge { font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: #f0ede8; color: var(--ink-2); }
 .bead-badge.is-missing { background: #ffe4e6; color: #e11d48; }
 .bead.is-missing .bead-code { color: #e11d48; }
+
+/* ───────── 도안 만들기: 왼쪽 사진 창 ───────── */
+.maker-cols { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; }
+.maker-left { display: flex; flex-direction: column; gap: 14px; }
+.maker-cols > main.maker-right { padding-top: 0; }
+.drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center;
+  padding: 28px 16px; border: 2px dashed #cfc8bf; border-radius: 16px; background: var(--surface); color: var(--ink-2);
+  transition: border-color .12s, background .12s;
+}
+.drop.is-compact { flex-direction: row; flex-wrap: wrap; padding: 12px 14px; gap: 8px 12px; }
+.drop.is-compact .drop-title { flex: 1 1 140px; text-align: left; }
+.drop.is-over { border-color: var(--accent); background: #f3efe9; color: var(--ink); }
+.drop-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.drop-actions { display: flex; gap: 8px; }
+.only-wide { display: none; }
+@media (max-width: 899px) {
+  .maker-left.is-result { display: none; }
+}
+@media (min-width: 900px) {
+  .maker { max-width: 1280px; }
+  .maker-cols { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); align-items: start; gap: 20px; }
+  .maker-left { position: sticky; top: 76px; max-height: calc(100dvh - 160px); overflow: auto; }
+  .drop:not(.is-compact) { min-height: 320px; }
+  .only-wide { display: inline-flex; }
+}
+.maker-left > * { flex-shrink: 0; }
