@@ -1,0 +1,2451 @@
+{
+    "brand":  "MARD",
+    "set":  "221",
+    "beadSizeMm":  2.6,
+    "note":  "HEX는 커뮤니티가 정리한 화면용 근사값입니다. 실제 비즈 색과 조금 다를 수 있습니다.",
+    "source":  "https://github.com/ikunyang1314-code/bead-color-data (mard.csv)",
+    "series":  {
+                   "M":  "모란디(탁한 색)",
+                   "E":  "분홍",
+                   "D":  "보라",
+                   "G":  "갈색·살색",
+                   "F":  "빨강",
+                   "B":  "초록",
+                   "H":  "흰색·회색·검정",
+                   "C":  "파랑",
+                   "A":  "노랑·주황"
+               },
+    "colors":  [
+                   {
+                       "code":  "A1",
+                       "series":  "A",
+                       "nameZh":  "淡鹅黄",
+                       "hex":  "#FAF4C8",
+                       "rgb":  [
+                                   250,
+                                   244,
+                                   200
+                               ]
+                   },
+                   {
+                       "code":  "A2",
+                       "series":  "A",
+                       "nameZh":  "奶黄",
+                       "hex":  "#FFFFD5",
+                       "rgb":  [
+                                   255,
+                                   255,
+                                   213
+                               ]
+                   },
+                   {
+                       "code":  "A3",
+                       "series":  "A",
+                       "nameZh":  "柠檬黄",
+                       "hex":  "#FEFF8B",
+                       "rgb":  [
+                                   254,
+                                   255,
+                                   139
+                               ]
+                   },
+                   {
+                       "code":  "A4",
+                       "series":  "A",
+                       "nameZh":  "明黄",
+                       "hex":  "#FBED56",
+                       "rgb":  [
+                                   251,
+                                   237,
+                                   86
+                               ]
+                   },
+                   {
+                       "code":  "A5",
+                       "series":  "A",
+                       "nameZh":  "金黄",
+                       "hex":  "#F4D738",
+                       "rgb":  [
+                                   244,
+                                   215,
+                                   56
+                               ]
+                   },
+                   {
+                       "code":  "A6",
+                       "series":  "A",
+                       "nameZh":  "橘黄",
+                       "hex":  "#FEAC4C",
+                       "rgb":  [
+                                   254,
+                                   172,
+                                   76
+                               ]
+                   },
+                   {
+                       "code":  "A7",
+                       "series":  "A",
+                       "nameZh":  "橙黄",
+                       "hex":  "#FE8B4C",
+                       "rgb":  [
+                                   254,
+                                   139,
+                                   76
+                               ]
+                   },
+                   {
+                       "code":  "A8",
+                       "series":  "A",
+                       "nameZh":  "向日葵黄",
+                       "hex":  "#FFDA45",
+                       "rgb":  [
+                                   255,
+                                   218,
+                                   69
+                               ]
+                   },
+                   {
+                       "code":  "A9",
+                       "series":  "A",
+                       "nameZh":  "杏橙",
+                       "hex":  "#FF995B",
+                       "rgb":  [
+                                   255,
+                                   153,
+                                   91
+                               ]
+                   },
+                   {
+                       "code":  "A10",
+                       "series":  "A",
+                       "nameZh":  "橘橙",
+                       "hex":  "#F77C31",
+                       "rgb":  [
+                                   247,
+                                   124,
+                                   49
+                               ]
+                   },
+                   {
+                       "code":  "A11",
+                       "series":  "A",
+                       "nameZh":  "浅杏",
+                       "hex":  "#FFDD99",
+                       "rgb":  [
+                                   255,
+                                   221,
+                                   153
+                               ]
+                   },
+                   {
+                       "code":  "A12",
+                       "series":  "A",
+                       "nameZh":  "珊瑚橙",
+                       "hex":  "#FE9F72",
+                       "rgb":  [
+                                   254,
+                                   159,
+                                   114
+                               ]
+                   },
+                   {
+                       "code":  "A13",
+                       "series":  "A",
+                       "nameZh":  "琥珀橙",
+                       "hex":  "#FFC365",
+                       "rgb":  [
+                                   255,
+                                   195,
+                                   101
+                               ]
+                   },
+                   {
+                       "code":  "A14",
+                       "series":  "A",
+                       "nameZh":  "朱红",
+                       "hex":  "#FD543D",
+                       "rgb":  [
+                                   253,
+                                   84,
+                                   61
+                               ]
+                   },
+                   {
+                       "code":  "A15",
+                       "series":  "A",
+                       "nameZh":  "鹅黄",
+                       "hex":  "#FFF365",
+                       "rgb":  [
+                                   255,
+                                   243,
+                                   101
+                               ]
+                   },
+                   {
+                       "code":  "A16",
+                       "series":  "A",
+                       "nameZh":  "浅黄",
+                       "hex":  "#FFFF9F",
+                       "rgb":  [
+                                   255,
+                                   255,
+                                   159
+                               ]
+                   },
+                   {
+                       "code":  "A17",
+                       "series":  "A",
+                       "nameZh":  "芥末黄",
+                       "hex":  "#FFE36E",
+                       "rgb":  [
+                                   255,
+                                   227,
+                                   110
+                               ]
+                   },
+                   {
+                       "code":  "A18",
+                       "series":  "A",
+                       "nameZh":  "麦黄",
+                       "hex":  "#FEBE7D",
+                       "rgb":  [
+                                   254,
+                                   190,
+                                   125
+                               ]
+                   },
+                   {
+                       "code":  "A19",
+                       "series":  "A",
+                       "nameZh":  "鲑鱼粉",
+                       "hex":  "#FD7C72",
+                       "rgb":  [
+                                   253,
+                                   124,
+                                   114
+                               ]
+                   },
+                   {
+                       "code":  "A20",
+                       "series":  "A",
+                       "nameZh":  "蜜橙",
+                       "hex":  "#FFD568",
+                       "rgb":  [
+                                   255,
+                                   213,
+                                   104
+                               ]
+                   },
+                   {
+                       "code":  "A21",
+                       "series":  "A",
+                       "nameZh":  "淡橙",
+                       "hex":  "#FFE395",
+                       "rgb":  [
+                                   255,
+                                   227,
+                                   149
+                               ]
+                   },
+                   {
+                       "code":  "A22",
+                       "series":  "A",
+                       "nameZh":  "黄绿",
+                       "hex":  "#F4F57D",
+                       "rgb":  [
+                                   244,
+                                   245,
+                                   125
+                               ]
+                   },
+                   {
+                       "code":  "A23",
+                       "series":  "A",
+                       "nameZh":  "奶驼色",
+                       "hex":  "#E6C9B7",
+                       "rgb":  [
+                                   230,
+                                   201,
+                                   183
+                               ]
+                   },
+                   {
+                       "code":  "A24",
+                       "series":  "A",
+                       "nameZh":  "青柠黄",
+                       "hex":  "#F7F8A2",
+                       "rgb":  [
+                                   247,
+                                   248,
+                                   162
+                               ]
+                   },
+                   {
+                       "code":  "A25",
+                       "series":  "A",
+                       "nameZh":  "芒果黄",
+                       "hex":  "#FFD67D",
+                       "rgb":  [
+                                   255,
+                                   214,
+                                   125
+                               ]
+                   },
+                   {
+                       "code":  "A26",
+                       "series":  "A",
+                       "nameZh":  "向日葵",
+                       "hex":  "#FFC830",
+                       "rgb":  [
+                                   255,
+                                   200,
+                                   48
+                               ]
+                   },
+                   {
+                       "code":  "B1",
+                       "series":  "B",
+                       "nameZh":  "荧光黄绿",
+                       "hex":  "#E6EE31",
+                       "rgb":  [
+                                   230,
+                                   238,
+                                   49
+                               ]
+                   },
+                   {
+                       "code":  "B2",
+                       "series":  "B",
+                       "nameZh":  "亮绿",
+                       "hex":  "#63F347",
+                       "rgb":  [
+                                   99,
+                                   243,
+                                   71
+                               ]
+                   },
+                   {
+                       "code":  "B3",
+                       "series":  "B",
+                       "nameZh":  "薄荷绿",
+                       "hex":  "#9EF780",
+                       "rgb":  [
+                                   158,
+                                   247,
+                                   128
+                               ]
+                   },
+                   {
+                       "code":  "B4",
+                       "series":  "B",
+                       "nameZh":  "翠绿",
+                       "hex":  "#5DE035",
+                       "rgb":  [
+                                   93,
+                                   224,
+                                   53
+                               ]
+                   },
+                   {
+                       "code":  "B5",
+                       "series":  "B",
+                       "nameZh":  "碧绿",
+                       "hex":  "#35E352",
+                       "rgb":  [
+                                   53,
+                                   227,
+                                   82
+                               ]
+                   },
+                   {
+                       "code":  "B6",
+                       "series":  "B",
+                       "nameZh":  "青碧",
+                       "hex":  "#65E2A6",
+                       "rgb":  [
+                                   101,
+                                   226,
+                                   166
+                               ]
+                   },
+                   {
+                       "code":  "B7",
+                       "series":  "B",
+                       "nameZh":  "松石绿",
+                       "hex":  "#3DAF80",
+                       "rgb":  [
+                                   61,
+                                   175,
+                                   128
+                               ]
+                   },
+                   {
+                       "code":  "B8",
+                       "series":  "B",
+                       "nameZh":  "森林绿",
+                       "hex":  "#1C9C4F",
+                       "rgb":  [
+                                   28,
+                                   156,
+                                   79
+                               ]
+                   },
+                   {
+                       "code":  "B9",
+                       "series":  "B",
+                       "nameZh":  "墨绿",
+                       "hex":  "#27523A",
+                       "rgb":  [
+                                   39,
+                                   82,
+                                   58
+                               ]
+                   },
+                   {
+                       "code":  "B10",
+                       "series":  "B",
+                       "nameZh":  "水绿",
+                       "hex":  "#95D3C2",
+                       "rgb":  [
+                                   149,
+                                   211,
+                                   194
+                               ]
+                   },
+                   {
+                       "code":  "B11",
+                       "series":  "B",
+                       "nameZh":  "橄榄绿",
+                       "hex":  "#5D722A",
+                       "rgb":  [
+                                   93,
+                                   114,
+                                   42
+                               ]
+                   },
+                   {
+                       "code":  "B12",
+                       "series":  "B",
+                       "nameZh":  "翡翠绿",
+                       "hex":  "#166F41",
+                       "rgb":  [
+                                   22,
+                                   111,
+                                   65
+                               ]
+                   },
+                   {
+                       "code":  "B13",
+                       "series":  "B",
+                       "nameZh":  "嫩绿",
+                       "hex":  "#CAEB7B",
+                       "rgb":  [
+                                   202,
+                                   235,
+                                   123
+                               ]
+                   },
+                   {
+                       "code":  "B14",
+                       "series":  "B",
+                       "nameZh":  "草绿",
+                       "hex":  "#ADE946",
+                       "rgb":  [
+                                   173,
+                                   233,
+                                   70
+                               ]
+                   },
+                   {
+                       "code":  "B15",
+                       "series":  "B",
+                       "nameZh":  "深橄榄",
+                       "hex":  "#2E5132",
+                       "rgb":  [
+                                   46,
+                                   81,
+                                   50
+                               ]
+                   },
+                   {
+                       "code":  "B16",
+                       "series":  "B",
+                       "nameZh":  "苹果绿",
+                       "hex":  "#C5ED9C",
+                       "rgb":  [
+                                   197,
+                                   237,
+                                   156
+                               ]
+                   },
+                   {
+                       "code":  "B17",
+                       "series":  "B",
+                       "nameZh":  "苔绿",
+                       "hex":  "#9BB13A",
+                       "rgb":  [
+                                   155,
+                                   177,
+                                   58
+                               ]
+                   },
+                   {
+                       "code":  "B18",
+                       "series":  "B",
+                       "nameZh":  "荧光绿",
+                       "hex":  "#E6EE49",
+                       "rgb":  [
+                                   230,
+                                   238,
+                                   73
+                               ]
+                   },
+                   {
+                       "code":  "B19",
+                       "series":  "B",
+                       "nameZh":  "孔雀绿",
+                       "hex":  "#24B88C",
+                       "rgb":  [
+                                   36,
+                                   184,
+                                   140
+                               ]
+                   },
+                   {
+                       "code":  "B20",
+                       "series":  "B",
+                       "nameZh":  "冰绿",
+                       "hex":  "#C2F0CC",
+                       "rgb":  [
+                                   194,
+                                   240,
+                                   204
+                               ]
+                   },
+                   {
+                       "code":  "B21",
+                       "series":  "B",
+                       "nameZh":  "深青",
+                       "hex":  "#156A6B",
+                       "rgb":  [
+                                   21,
+                                   106,
+                                   107
+                               ]
+                   },
+                   {
+                       "code":  "B22",
+                       "series":  "B",
+                       "nameZh":  "暗青",
+                       "hex":  "#0B3C43",
+                       "rgb":  [
+                                   11,
+                                   60,
+                                   67
+                               ]
+                   },
+                   {
+                       "code":  "B23",
+                       "series":  "B",
+                       "nameZh":  "暗橄榄",
+                       "hex":  "#303A21",
+                       "rgb":  [
+                                   48,
+                                   58,
+                                   33
+                               ]
+                   },
+                   {
+                       "code":  "B24",
+                       "series":  "B",
+                       "nameZh":  "浅黄绿",
+                       "hex":  "#EEFCA5",
+                       "rgb":  [
+                                   238,
+                                   252,
+                                   165
+                               ]
+                   },
+                   {
+                       "code":  "B25",
+                       "series":  "B",
+                       "nameZh":  "灰绿",
+                       "hex":  "#4E846D",
+                       "rgb":  [
+                                   78,
+                                   132,
+                                   109
+                               ]
+                   },
+                   {
+                       "code":  "B26",
+                       "series":  "B",
+                       "nameZh":  "暗黄绿",
+                       "hex":  "#8D7A35",
+                       "rgb":  [
+                                   141,
+                                   122,
+                                   53
+                               ]
+                   },
+                   {
+                       "code":  "B27",
+                       "series":  "B",
+                       "nameZh":  "豆绿",
+                       "hex":  "#CCE1AF",
+                       "rgb":  [
+                                   204,
+                                   225,
+                                   175
+                               ]
+                   },
+                   {
+                       "code":  "B28",
+                       "series":  "B",
+                       "nameZh":  "春绿",
+                       "hex":  "#9EE5B9",
+                       "rgb":  [
+                                   158,
+                                   229,
+                                   185
+                               ]
+                   },
+                   {
+                       "code":  "B29",
+                       "series":  "B",
+                       "nameZh":  "葱绿",
+                       "hex":  "#C5E254",
+                       "rgb":  [
+                                   197,
+                                   226,
+                                   84
+                               ]
+                   },
+                   {
+                       "code":  "B30",
+                       "series":  "B",
+                       "nameZh":  "芽绿",
+                       "hex":  "#E2FCB1",
+                       "rgb":  [
+                                   226,
+                                   252,
+                                   177
+                               ]
+                   },
+                   {
+                       "code":  "B31",
+                       "series":  "B",
+                       "nameZh":  "叶绿",
+                       "hex":  "#B0E792",
+                       "rgb":  [
+                                   176,
+                                   231,
+                                   146
+                               ]
+                   },
+                   {
+                       "code":  "B32",
+                       "series":  "B",
+                       "nameZh":  "橄榄",
+                       "hex":  "#9CAB5A",
+                       "rgb":  [
+                                   156,
+                                   171,
+                                   90
+                               ]
+                   },
+                   {
+                       "code":  "C1",
+                       "series":  "C",
+                       "nameZh":  "薄荷青",
+                       "hex":  "#E8FFE7",
+                       "rgb":  [
+                                   232,
+                                   255,
+                                   231
+                               ]
+                   },
+                   {
+                       "code":  "C2",
+                       "series":  "C",
+                       "nameZh":  "冰蓝",
+                       "hex":  "#A9F9FC",
+                       "rgb":  [
+                                   169,
+                                   249,
+                                   252
+                               ]
+                   },
+                   {
+                       "code":  "C3",
+                       "series":  "C",
+                       "nameZh":  "天蓝",
+                       "hex":  "#A0E2FB",
+                       "rgb":  [
+                                   160,
+                                   226,
+                                   251
+                               ]
+                   },
+                   {
+                       "code":  "C4",
+                       "series":  "C",
+                       "nameZh":  "湖蓝",
+                       "hex":  "#41CCFF",
+                       "rgb":  [
+                                   65,
+                                   204,
+                                   255
+                               ]
+                   },
+                   {
+                       "code":  "C5",
+                       "series":  "C",
+                       "nameZh":  "亮蓝",
+                       "hex":  "#01ACEB",
+                       "rgb":  [
+                                   1,
+                                   172,
+                                   235
+                               ]
+                   },
+                   {
+                       "code":  "C6",
+                       "series":  "C",
+                       "nameZh":  "钴蓝",
+                       "hex":  "#50AAF0",
+                       "rgb":  [
+                                   80,
+                                   170,
+                                   240
+                               ]
+                   },
+                   {
+                       "code":  "C7",
+                       "series":  "C",
+                       "nameZh":  "宝蓝",
+                       "hex":  "#3677D2",
+                       "rgb":  [
+                                   54,
+                                   119,
+                                   210
+                               ]
+                   },
+                   {
+                       "code":  "C8",
+                       "series":  "C",
+                       "nameZh":  "深蓝",
+                       "hex":  "#0F54C0",
+                       "rgb":  [
+                                   15,
+                                   84,
+                                   192
+                               ]
+                   },
+                   {
+                       "code":  "C9",
+                       "series":  "C",
+                       "nameZh":  "藏蓝",
+                       "hex":  "#324BCA",
+                       "rgb":  [
+                                   50,
+                                   75,
+                                   202
+                               ]
+                   },
+                   {
+                       "code":  "C10",
+                       "series":  "C",
+                       "nameZh":  "青蓝",
+                       "hex":  "#3EBCE2",
+                       "rgb":  [
+                                   62,
+                                   188,
+                                   226
+                               ]
+                   },
+                   {
+                       "code":  "C11",
+                       "series":  "C",
+                       "nameZh":  "青色",
+                       "hex":  "#28DDDE",
+                       "rgb":  [
+                                   40,
+                                   221,
+                                   222
+                               ]
+                   },
+                   {
+                       "code":  "C12",
+                       "series":  "C",
+                       "nameZh":  "海军蓝",
+                       "hex":  "#1C334D",
+                       "rgb":  [
+                                   28,
+                                   51,
+                                   77
+                               ]
+                   },
+                   {
+                       "code":  "C13",
+                       "series":  "C",
+                       "nameZh":  "雾蓝",
+                       "hex":  "#CDE8FF",
+                       "rgb":  [
+                                   205,
+                                   232,
+                                   255
+                               ]
+                   },
+                   {
+                       "code":  "C14",
+                       "series":  "C",
+                       "nameZh":  "冰青",
+                       "hex":  "#D5FDFF",
+                       "rgb":  [
+                                   213,
+                                   253,
+                                   255
+                               ]
+                   },
+                   {
+                       "code":  "C15",
+                       "series":  "C",
+                       "nameZh":  "湖青",
+                       "hex":  "#22C4C6",
+                       "rgb":  [
+                                   34,
+                                   196,
+                                   198
+                               ]
+                   },
+                   {
+                       "code":  "C16",
+                       "series":  "C",
+                       "nameZh":  "湛蓝",
+                       "hex":  "#1557A8",
+                       "rgb":  [
+                                   21,
+                                   87,
+                                   168
+                               ]
+                   },
+                   {
+                       "code":  "C17",
+                       "series":  "C",
+                       "nameZh":  "水蓝",
+                       "hex":  "#04D1F6",
+                       "rgb":  [
+                                   4,
+                                   209,
+                                   246
+                               ]
+                   },
+                   {
+                       "code":  "C18",
+                       "series":  "C",
+                       "nameZh":  "暗蓝",
+                       "hex":  "#1D3344",
+                       "rgb":  [
+                                   29,
+                                   51,
+                                   68
+                               ]
+                   },
+                   {
+                       "code":  "C19",
+                       "series":  "C",
+                       "nameZh":  "深青蓝",
+                       "hex":  "#1887A2",
+                       "rgb":  [
+                                   24,
+                                   135,
+                                   162
+                               ]
+                   },
+                   {
+                       "code":  "C20",
+                       "series":  "C",
+                       "nameZh":  "海蓝",
+                       "hex":  "#176DAF",
+                       "rgb":  [
+                                   23,
+                                   109,
+                                   175
+                               ]
+                   },
+                   {
+                       "code":  "C21",
+                       "series":  "C",
+                       "nameZh":  "浅蓝",
+                       "hex":  "#BEDDFF",
+                       "rgb":  [
+                                   190,
+                                   221,
+                                   255
+                               ]
+                   },
+                   {
+                       "code":  "C22",
+                       "series":  "C",
+                       "nameZh":  "灰蓝",
+                       "hex":  "#67B4BE",
+                       "rgb":  [
+                                   103,
+                                   180,
+                                   190
+                               ]
+                   },
+                   {
+                       "code":  "C23",
+                       "series":  "C",
+                       "nameZh":  "淡蓝",
+                       "hex":  "#C8E2FF",
+                       "rgb":  [
+                                   200,
+                                   226,
+                                   255
+                               ]
+                   },
+                   {
+                       "code":  "C24",
+                       "series":  "C",
+                       "nameZh":  "晴蓝",
+                       "hex":  "#7CC4FF",
+                       "rgb":  [
+                                   124,
+                                   196,
+                                   255
+                               ]
+                   },
+                   {
+                       "code":  "C25",
+                       "series":  "C",
+                       "nameZh":  "水鸭蓝",
+                       "hex":  "#A9E5E5",
+                       "rgb":  [
+                                   169,
+                                   229,
+                                   229
+                               ]
+                   },
+                   {
+                       "code":  "C26",
+                       "series":  "C",
+                       "nameZh":  "碧蓝",
+                       "hex":  "#3CAED8",
+                       "rgb":  [
+                                   60,
+                                   174,
+                                   216
+                               ]
+                   },
+                   {
+                       "code":  "C27",
+                       "series":  "C",
+                       "nameZh":  "薰衣草蓝",
+                       "hex":  "#D3DFFA",
+                       "rgb":  [
+                                   211,
+                                   223,
+                                   250
+                               ]
+                   },
+                   {
+                       "code":  "C28",
+                       "series":  "C",
+                       "nameZh":  "雾灰蓝",
+                       "hex":  "#BBCFED",
+                       "rgb":  [
+                                   187,
+                                   207,
+                                   237
+                               ]
+                   },
+                   {
+                       "code":  "C29",
+                       "series":  "C",
+                       "nameZh":  "靛蓝",
+                       "hex":  "#34488E",
+                       "rgb":  [
+                                   52,
+                                   72,
+                                   142
+                               ]
+                   },
+                   {
+                       "code":  "D1",
+                       "series":  "D",
+                       "nameZh":  "淡紫",
+                       "hex":  "#AEB4F2",
+                       "rgb":  [
+                                   174,
+                                   180,
+                                   242
+                               ]
+                   },
+                   {
+                       "code":  "D2",
+                       "series":  "D",
+                       "nameZh":  "蓝紫",
+                       "hex":  "#858EDD",
+                       "rgb":  [
+                                   133,
+                                   142,
+                                   221
+                               ]
+                   },
+                   {
+                       "code":  "D3",
+                       "series":  "D",
+                       "nameZh":  "深蓝紫",
+                       "hex":  "#2F54AF",
+                       "rgb":  [
+                                   47,
+                                   84,
+                                   175
+                               ]
+                   },
+                   {
+                       "code":  "D4",
+                       "series":  "D",
+                       "nameZh":  "暗靛",
+                       "hex":  "#182A84",
+                       "rgb":  [
+                                   24,
+                                   42,
+                                   132
+                               ]
+                   },
+                   {
+                       "code":  "D5",
+                       "series":  "D",
+                       "nameZh":  "洋紫",
+                       "hex":  "#B843C5",
+                       "rgb":  [
+                                   184,
+                                   67,
+                                   197
+                               ]
+                   },
+                   {
+                       "code":  "D6",
+                       "series":  "D",
+                       "nameZh":  "浅紫",
+                       "hex":  "#AC7BDE",
+                       "rgb":  [
+                                   172,
+                                   123,
+                                   222
+                               ]
+                   },
+                   {
+                       "code":  "D7",
+                       "series":  "D",
+                       "nameZh":  "暗紫",
+                       "hex":  "#8854B3",
+                       "rgb":  [
+                                   136,
+                                   84,
+                                   179
+                               ]
+                   },
+                   {
+                       "code":  "D8",
+                       "series":  "D",
+                       "nameZh":  "薰衣草",
+                       "hex":  "#E2D3FF",
+                       "rgb":  [
+                                   226,
+                                   211,
+                                   255
+                               ]
+                   },
+                   {
+                       "code":  "D9",
+                       "series":  "D",
+                       "nameZh":  "丁香紫",
+                       "hex":  "#D5B9F8",
+                       "rgb":  [
+                                   213,
+                                   185,
+                                   248
+                               ]
+                   },
+                   {
+                       "code":  "D10",
+                       "series":  "D",
+                       "nameZh":  "暗紫罗兰",
+                       "hex":  "#361851",
+                       "rgb":  [
+                                   54,
+                                   24,
+                                   81
+                               ]
+                   },
+                   {
+                       "code":  "D11",
+                       "series":  "D",
+                       "nameZh":  "灰紫",
+                       "hex":  "#B9BAE1",
+                       "rgb":  [
+                                   185,
+                                   186,
+                                   225
+                               ]
+                   },
+                   {
+                       "code":  "D12",
+                       "series":  "D",
+                       "nameZh":  "粉紫",
+                       "hex":  "#DE9AD4",
+                       "rgb":  [
+                                   222,
+                                   154,
+                                   212
+                               ]
+                   },
+                   {
+                       "code":  "D13",
+                       "series":  "D",
+                       "nameZh":  "品红",
+                       "hex":  "#B90095",
+                       "rgb":  [
+                                   185,
+                                   0,
+                                   149
+                               ]
+                   },
+                   {
+                       "code":  "D14",
+                       "series":  "D",
+                       "nameZh":  "紫罗兰",
+                       "hex":  "#8B279B",
+                       "rgb":  [
+                                   139,
+                                   39,
+                                   155
+                               ]
+                   },
+                   {
+                       "code":  "D15",
+                       "series":  "D",
+                       "nameZh":  "深紫蓝",
+                       "hex":  "#2F1F90",
+                       "rgb":  [
+                                   47,
+                                   31,
+                                   144
+                               ]
+                   },
+                   {
+                       "code":  "D16",
+                       "series":  "D",
+                       "nameZh":  "淡灰紫",
+                       "hex":  "#E3E1EE",
+                       "rgb":  [
+                                   227,
+                                   225,
+                                   238
+                               ]
+                   },
+                   {
+                       "code":  "D17",
+                       "series":  "D",
+                       "nameZh":  "蓝紫灰",
+                       "hex":  "#C4D4F6",
+                       "rgb":  [
+                                   196,
+                                   212,
+                                   246
+                               ]
+                   },
+                   {
+                       "code":  "D18",
+                       "series":  "D",
+                       "nameZh":  "葡萄紫",
+                       "hex":  "#A45EC7",
+                       "rgb":  [
+                                   164,
+                                   94,
+                                   199
+                               ]
+                   },
+                   {
+                       "code":  "D19",
+                       "series":  "D",
+                       "nameZh":  "藕紫",
+                       "hex":  "#D8C3D7",
+                       "rgb":  [
+                                   216,
+                                   195,
+                                   215
+                               ]
+                   },
+                   {
+                       "code":  "D20",
+                       "series":  "D",
+                       "nameZh":  "深紫",
+                       "hex":  "#9C32B2",
+                       "rgb":  [
+                                   156,
+                                   50,
+                                   178
+                               ]
+                   },
+                   {
+                       "code":  "D21",
+                       "series":  "D",
+                       "nameZh":  "紫红",
+                       "hex":  "#9A009B",
+                       "rgb":  [
+                                   154,
+                                   0,
+                                   155
+                               ]
+                   },
+                   {
+                       "code":  "D22",
+                       "series":  "D",
+                       "nameZh":  "暗蓝紫",
+                       "hex":  "#333A95",
+                       "rgb":  [
+                                   51,
+                                   58,
+                                   149
+                               ]
+                   },
+                   {
+                       "code":  "D23",
+                       "series":  "D",
+                       "nameZh":  "浅丁香",
+                       "hex":  "#EBDAFC",
+                       "rgb":  [
+                                   235,
+                                   218,
+                                   252
+                               ]
+                   },
+                   {
+                       "code":  "D24",
+                       "series":  "D",
+                       "nameZh":  "鸢尾蓝",
+                       "hex":  "#7786E5",
+                       "rgb":  [
+                                   119,
+                                   134,
+                                   229
+                               ]
+                   },
+                   {
+                       "code":  "D25",
+                       "series":  "D",
+                       "nameZh":  "群青紫",
+                       "hex":  "#494FC7",
+                       "rgb":  [
+                                   73,
+                                   79,
+                                   199
+                               ]
+                   },
+                   {
+                       "code":  "D26",
+                       "series":  "D",
+                       "nameZh":  "兰花紫",
+                       "hex":  "#DFC2F8",
+                       "rgb":  [
+                                   223,
+                                   194,
+                                   248
+                               ]
+                   },
+                   {
+                       "code":  "E1",
+                       "series":  "E",
+                       "nameZh":  "浅粉",
+                       "hex":  "#FDD3CC",
+                       "rgb":  [
+                                   253,
+                                   211,
+                                   204
+                               ]
+                   },
+                   {
+                       "code":  "E2",
+                       "series":  "E",
+                       "nameZh":  "粉红",
+                       "hex":  "#FEC0DF",
+                       "rgb":  [
+                                   254,
+                                   192,
+                                   223
+                               ]
+                   },
+                   {
+                       "code":  "E3",
+                       "series":  "E",
+                       "nameZh":  "桃粉",
+                       "hex":  "#FFB7E7",
+                       "rgb":  [
+                                   255,
+                                   183,
+                                   231
+                               ]
+                   },
+                   {
+                       "code":  "E4",
+                       "series":  "E",
+                       "nameZh":  "玫瑰粉",
+                       "hex":  "#E8649E",
+                       "rgb":  [
+                                   232,
+                                   100,
+                                   158
+                               ]
+                   },
+                   {
+                       "code":  "E5",
+                       "series":  "E",
+                       "nameZh":  "洋红",
+                       "hex":  "#F551A2",
+                       "rgb":  [
+                                   245,
+                                   81,
+                                   162
+                               ]
+                   },
+                   {
+                       "code":  "E6",
+                       "series":  "E",
+                       "nameZh":  "玫红",
+                       "hex":  "#F13D74",
+                       "rgb":  [
+                                   241,
+                                   61,
+                                   116
+                               ]
+                   },
+                   {
+                       "code":  "E7",
+                       "series":  "E",
+                       "nameZh":  "酒红",
+                       "hex":  "#C63478",
+                       "rgb":  [
+                                   198,
+                                   52,
+                                   120
+                               ]
+                   },
+                   {
+                       "code":  "E8",
+                       "series":  "E",
+                       "nameZh":  "淡粉",
+                       "hex":  "#FFDBE9",
+                       "rgb":  [
+                                   255,
+                                   219,
+                                   233
+                               ]
+                   },
+                   {
+                       "code":  "E9",
+                       "series":  "E",
+                       "nameZh":  "紫粉",
+                       "hex":  "#E970CC",
+                       "rgb":  [
+                                   233,
+                                   112,
+                                   204
+                               ]
+                   },
+                   {
+                       "code":  "E10",
+                       "series":  "E",
+                       "nameZh":  "深紫红",
+                       "hex":  "#D33793",
+                       "rgb":  [
+                                   211,
+                                   55,
+                                   147
+                               ]
+                   },
+                   {
+                       "code":  "E11",
+                       "series":  "E",
+                       "nameZh":  "肉粉",
+                       "hex":  "#FCDDD2",
+                       "rgb":  [
+                                   252,
+                                   221,
+                                   210
+                               ]
+                   },
+                   {
+                       "code":  "E12",
+                       "series":  "E",
+                       "nameZh":  "樱花粉",
+                       "hex":  "#F78FC3",
+                       "rgb":  [
+                                   247,
+                                   143,
+                                   195
+                               ]
+                   },
+                   {
+                       "code":  "E13",
+                       "series":  "E",
+                       "nameZh":  "暗紫红",
+                       "hex":  "#B5006D",
+                       "rgb":  [
+                                   181,
+                                   0,
+                                   109
+                               ]
+                   },
+                   {
+                       "code":  "E14",
+                       "series":  "E",
+                       "nameZh":  "蜜桃粉",
+                       "hex":  "#FFD1BA",
+                       "rgb":  [
+                                   255,
+                                   209,
+                                   186
+                               ]
+                   },
+                   {
+                       "code":  "E15",
+                       "series":  "E",
+                       "nameZh":  "粉棕",
+                       "hex":  "#F8C7C9",
+                       "rgb":  [
+                                   248,
+                                   199,
+                                   201
+                               ]
+                   },
+                   {
+                       "code":  "E16",
+                       "series":  "E",
+                       "nameZh":  "米粉",
+                       "hex":  "#FFF3EB",
+                       "rgb":  [
+                                   255,
+                                   243,
+                                   235
+                               ]
+                   },
+                   {
+                       "code":  "E17",
+                       "series":  "E",
+                       "nameZh":  "浅桃",
+                       "hex":  "#FFE2EA",
+                       "rgb":  [
+                                   255,
+                                   226,
+                                   234
+                               ]
+                   },
+                   {
+                       "code":  "E18",
+                       "series":  "E",
+                       "nameZh":  "芙蓉粉",
+                       "hex":  "#FFC7DB",
+                       "rgb":  [
+                                   255,
+                                   199,
+                                   219
+                               ]
+                   },
+                   {
+                       "code":  "E19",
+                       "series":  "E",
+                       "nameZh":  "胭脂粉",
+                       "hex":  "#FEBAD5",
+                       "rgb":  [
+                                   254,
+                                   186,
+                                   213
+                               ]
+                   },
+                   {
+                       "code":  "E20",
+                       "series":  "E",
+                       "nameZh":  "灰粉",
+                       "hex":  "#D8C7D1",
+                       "rgb":  [
+                                   216,
+                                   199,
+                                   209
+                               ]
+                   },
+                   {
+                       "code":  "E21",
+                       "series":  "E",
+                       "nameZh":  "玫瑰灰",
+                       "hex":  "#BD9DA1",
+                       "rgb":  [
+                                   189,
+                                   157,
+                                   161
+                               ]
+                   },
+                   {
+                       "code":  "E22",
+                       "series":  "E",
+                       "nameZh":  "紫灰",
+                       "hex":  "#B785A1",
+                       "rgb":  [
+                                   183,
+                                   133,
+                                   161
+                               ]
+                   },
+                   {
+                       "code":  "E23",
+                       "series":  "E",
+                       "nameZh":  "暗紫灰",
+                       "hex":  "#937A8D",
+                       "rgb":  [
+                                   147,
+                                   122,
+                                   141
+                               ]
+                   },
+                   {
+                       "code":  "E24",
+                       "series":  "E",
+                       "nameZh":  "紫藤",
+                       "hex":  "#E1BCE8",
+                       "rgb":  [
+                                   225,
+                                   188,
+                                   232
+                               ]
+                   },
+                   {
+                       "code":  "F1",
+                       "series":  "F",
+                       "nameZh":  "珊瑚红",
+                       "hex":  "#FD957B",
+                       "rgb":  [
+                                   253,
+                                   149,
+                                   123
+                               ]
+                   },
+                   {
+                       "code":  "F2",
+                       "series":  "F",
+                       "nameZh":  "正红",
+                       "hex":  "#FC3D46",
+                       "rgb":  [
+                                   252,
+                                   61,
+                                   70
+                               ]
+                   },
+                   {
+                       "code":  "F3",
+                       "series":  "F",
+                       "nameZh":  "火红",
+                       "hex":  "#F74941",
+                       "rgb":  [
+                                   247,
+                                   73,
+                                   65
+                               ]
+                   },
+                   {
+                       "code":  "F4",
+                       "series":  "F",
+                       "nameZh":  "大红",
+                       "hex":  "#FC283C",
+                       "rgb":  [
+                                   252,
+                                   40,
+                                   60
+                               ]
+                   },
+                   {
+                       "code":  "F5",
+                       "series":  "F",
+                       "nameZh":  "中国红",
+                       "hex":  "#E7002F",
+                       "rgb":  [
+                                   231,
+                                   0,
+                                   47
+                               ]
+                   },
+                   {
+                       "code":  "F6",
+                       "series":  "F",
+                       "nameZh":  "栗棕",
+                       "hex":  "#943630",
+                       "rgb":  [
+                                   148,
+                                   54,
+                                   48
+                               ]
+                   },
+                   {
+                       "code":  "F7",
+                       "series":  "F",
+                       "nameZh":  "暗酒红",
+                       "hex":  "#971937",
+                       "rgb":  [
+                                   151,
+                                   25,
+                                   55
+                               ]
+                   },
+                   {
+                       "code":  "F8",
+                       "series":  "F",
+                       "nameZh":  "深红",
+                       "hex":  "#BC0028",
+                       "rgb":  [
+                                   188,
+                                   0,
+                                   40
+                               ]
+                   },
+                   {
+                       "code":  "F9",
+                       "series":  "F",
+                       "nameZh":  "玫瑰红",
+                       "hex":  "#E2677A",
+                       "rgb":  [
+                                   226,
+                                   103,
+                                   122
+                               ]
+                   },
+                   {
+                       "code":  "F10",
+                       "series":  "F",
+                       "nameZh":  "棕褐",
+                       "hex":  "#8A4526",
+                       "rgb":  [
+                                   138,
+                                   69,
+                                   38
+                               ]
+                   },
+                   {
+                       "code":  "F11",
+                       "series":  "F",
+                       "nameZh":  "深棕",
+                       "hex":  "#5A2121",
+                       "rgb":  [
+                                   90,
+                                   33,
+                                   33
+                               ]
+                   },
+                   {
+                       "code":  "F12",
+                       "series":  "F",
+                       "nameZh":  "桃红",
+                       "hex":  "#FD4E6A",
+                       "rgb":  [
+                                   253,
+                                   78,
+                                   106
+                               ]
+                   },
+                   {
+                       "code":  "F13",
+                       "series":  "F",
+                       "nameZh":  "橘红",
+                       "hex":  "#F35744",
+                       "rgb":  [
+                                   243,
+                                   87,
+                                   68
+                               ]
+                   },
+                   {
+                       "code":  "F14",
+                       "series":  "F",
+                       "nameZh":  "浅红",
+                       "hex":  "#FFA9AD",
+                       "rgb":  [
+                                   255,
+                                   169,
+                                   173
+                               ]
+                   },
+                   {
+                       "code":  "F15",
+                       "series":  "F",
+                       "nameZh":  "暗红",
+                       "hex":  "#D30022",
+                       "rgb":  [
+                                   211,
+                                   0,
+                                   34
+                               ]
+                   },
+                   {
+                       "code":  "F16",
+                       "series":  "F",
+                       "nameZh":  "浅棕",
+                       "hex":  "#FEC2A6",
+                       "rgb":  [
+                                   254,
+                                   194,
+                                   166
+                               ]
+                   },
+                   {
+                       "code":  "F17",
+                       "series":  "F",
+                       "nameZh":  "赤褐",
+                       "hex":  "#E69C79",
+                       "rgb":  [
+                                   230,
+                                   156,
+                                   121
+                               ]
+                   },
+                   {
+                       "code":  "F18",
+                       "series":  "F",
+                       "nameZh":  "焦糖",
+                       "hex":  "#D37C46",
+                       "rgb":  [
+                                   211,
+                                   124,
+                                   70
+                               ]
+                   },
+                   {
+                       "code":  "F19",
+                       "series":  "F",
+                       "nameZh":  "砖红",
+                       "hex":  "#C1444A",
+                       "rgb":  [
+                                   193,
+                                   68,
+                                   74
+                               ]
+                   },
+                   {
+                       "code":  "F20",
+                       "series":  "F",
+                       "nameZh":  "灰粉棕",
+                       "hex":  "#CD9391",
+                       "rgb":  [
+                                   205,
+                                   147,
+                                   145
+                               ]
+                   },
+                   {
+                       "code":  "F21",
+                       "series":  "F",
+                       "nameZh":  "浅玫红",
+                       "hex":  "#F7B4C6",
+                       "rgb":  [
+                                   247,
+                                   180,
+                                   198
+                               ]
+                   },
+                   {
+                       "code":  "F22",
+                       "series":  "F",
+                       "nameZh":  "浅桃红",
+                       "hex":  "#FDC0D0",
+                       "rgb":  [
+                                   253,
+                                   192,
+                                   208
+                               ]
+                   },
+                   {
+                       "code":  "F23",
+                       "series":  "F",
+                       "nameZh":  "橙红",
+                       "hex":  "#F67E66",
+                       "rgb":  [
+                                   246,
+                                   126,
+                                   102
+                               ]
+                   },
+                   {
+                       "code":  "F24",
+                       "series":  "F",
+                       "nameZh":  "藕粉",
+                       "hex":  "#E698AA",
+                       "rgb":  [
+                                   230,
+                                   152,
+                                   170
+                               ]
+                   },
+                   {
+                       "code":  "F25",
+                       "series":  "F",
+                       "nameZh":  "朱砂红",
+                       "hex":  "#E54B4F",
+                       "rgb":  [
+                                   229,
+                                   75,
+                                   79
+                               ]
+                   },
+                   {
+                       "code":  "G1",
+                       "series":  "G",
+                       "nameZh":  "浅肤色",
+                       "hex":  "#FFE2CE",
+                       "rgb":  [
+                                   255,
+                                   226,
+                                   206
+                               ]
+                   },
+                   {
+                       "code":  "G2",
+                       "series":  "G",
+                       "nameZh":  "肤色",
+                       "hex":  "#FFC4AA",
+                       "rgb":  [
+                                   255,
+                                   196,
+                                   170
+                               ]
+                   },
+                   {
+                       "code":  "G3",
+                       "series":  "G",
+                       "nameZh":  "自然肤",
+                       "hex":  "#F4C3A5",
+                       "rgb":  [
+                                   244,
+                                   195,
+                                   165
+                               ]
+                   },
+                   {
+                       "code":  "G4",
+                       "series":  "G",
+                       "nameZh":  "小麦色",
+                       "hex":  "#E1B383",
+                       "rgb":  [
+                                   225,
+                                   179,
+                                   131
+                               ]
+                   },
+                   {
+                       "code":  "G5",
+                       "series":  "G",
+                       "nameZh":  "琥珀",
+                       "hex":  "#EDB045",
+                       "rgb":  [
+                                   237,
+                                   176,
+                                   69
+                               ]
+                   },
+                   {
+                       "code":  "G6",
+                       "series":  "G",
+                       "nameZh":  "深琥珀",
+                       "hex":  "#E99C17",
+                       "rgb":  [
+                                   233,
+                                   156,
+                                   23
+                               ]
+                   },
+                   {
+                       "code":  "G7",
+                       "series":  "G",
+                       "nameZh":  "巧克力",
+                       "hex":  "#9D5B3E",
+                       "rgb":  [
+                                   157,
+                                   91,
+                                   62
+                               ]
+                   },
+                   {
+                       "code":  "G8",
+                       "series":  "G",
+                       "nameZh":  "暗棕",
+                       "hex":  "#753832",
+                       "rgb":  [
+                                   117,
+                                   56,
+                                   50
+                               ]
+                   },
+                   {
+                       "code":  "G9",
+                       "series":  "G",
+                       "nameZh":  "驼色",
+                       "hex":  "#E6B483",
+                       "rgb":  [
+                                   230,
+                                   180,
+                                   131
+                               ]
+                   },
+                   {
+                       "code":  "G10",
+                       "series":  "G",
+                       "nameZh":  "焦橙",
+                       "hex":  "#D98C39",
+                       "rgb":  [
+                                   217,
+                                   140,
+                                   57
+                               ]
+                   },
+                   {
+                       "code":  "G11",
+                       "series":  "G",
+                       "nameZh":  "沙色",
+                       "hex":  "#E0C593",
+                       "rgb":  [
+                                   224,
+                                   197,
+                                   147
+                               ]
+                   },
+                   {
+                       "code":  "G12",
+                       "series":  "G",
+                       "nameZh":  "蜜桃橙",
+                       "hex":  "#FFC890",
+                       "rgb":  [
+                                   255,
+                                   200,
+                                   144
+                               ]
+                   },
+                   {
+                       "code":  "G13",
+                       "series":  "G",
+                       "nameZh":  "赤棕",
+                       "hex":  "#B7714A",
+                       "rgb":  [
+                                   183,
+                                   113,
+                                   74
+                               ]
+                   },
+                   {
+                       "code":  "G14",
+                       "series":  "G",
+                       "nameZh":  "灰棕",
+                       "hex":  "#8D614C",
+                       "rgb":  [
+                                   141,
+                                   97,
+                                   76
+                               ]
+                   },
+                   {
+                       "code":  "G15",
+                       "series":  "G",
+                       "nameZh":  "米黄",
+                       "hex":  "#FCF9E0",
+                       "rgb":  [
+                                   252,
+                                   249,
+                                   224
+                               ]
+                   },
+                   {
+                       "code":  "G16",
+                       "series":  "G",
+                       "nameZh":  "杏色",
+                       "hex":  "#F2D9BA",
+                       "rgb":  [
+                                   242,
+                                   217,
+                                   186
+                               ]
+                   },
+                   {
+                       "code":  "G17",
+                       "series":  "G",
+                       "nameZh":  "咖啡",
+                       "hex":  "#78524B",
+                       "rgb":  [
+                                   120,
+                                   82,
+                                   75
+                               ]
+                   },
+                   {
+                       "code":  "G18",
+                       "series":  "G",
+                       "nameZh":  "淡肤色",
+                       "hex":  "#FFE4CC",
+                       "rgb":  [
+                                   255,
+                                   228,
+                                   204
+                               ]
+                   },
+                   {
+                       "code":  "G19",
+                       "series":  "G",
+                       "nameZh":  "橙棕",
+                       "hex":  "#E07935",
+                       "rgb":  [
+                                   224,
+                                   121,
+                                   53
+                               ]
+                   },
+                   {
+                       "code":  "G20",
+                       "series":  "G",
+                       "nameZh":  "铁锈红",
+                       "hex":  "#A94023",
+                       "rgb":  [
+                                   169,
+                                   64,
+                                   35
+                               ]
+                   },
+                   {
+                       "code":  "G21",
+                       "series":  "G",
+                       "nameZh":  "黄棕",
+                       "hex":  "#B88558",
+                       "rgb":  [
+                                   184,
+                                   133,
+                                   88
+                               ]
+                   },
+                   {
+                       "code":  "H1",
+                       "series":  "H",
+                       "nameZh":  "纯白",
+                       "hex":  "#FDFBFF",
+                       "rgb":  [
+                                   253,
+                                   251,
+                                   255
+                               ]
+                   },
+                   {
+                       "code":  "H2",
+                       "series":  "H",
+                       "nameZh":  "雪白",
+                       "hex":  "#FEFFFF",
+                       "rgb":  [
+                                   254,
+                                   255,
+                                   255
+                               ]
+                   },
+                   {
+                       "code":  "H3",
+                       "series":  "H",
+                       "nameZh":  "浅灰",
+                       "hex":  "#B6B1BA",
+                       "rgb":  [
+                                   182,
+                                   177,
+                                   186
+                               ]
+                   },
+                   {
+                       "code":  "H4",
+                       "series":  "H",
+                       "nameZh":  "中灰",
+                       "hex":  "#89858C",
+                       "rgb":  [
+                                   137,
+                                   133,
+                                   140
+                               ]
+                   },
+                   {
+                       "code":  "H5",
+                       "series":  "H",
+                       "nameZh":  "深灰",
+                       "hex":  "#48464E",
+                       "rgb":  [
+                                   72,
+                                   70,
+                                   78
+                               ]
+                   },
+                   {
+                       "code":  "H6",
+                       "series":  "H",
+                       "nameZh":  "炭灰",
+                       "hex":  "#2F2B2F",
+                       "rgb":  [
+                                   47,
+                                   43,
+                                   47
+                               ]
+                   },
+                   {
+                       "code":  "H7",
+                       "series":  "H",
+                       "nameZh":  "纯黑",
+                       "hex":  "#000000",
+                       "rgb":  [
+                                   0,
+                                   0,
+                                   0
+                               ]
+                   },
+                   {
+                       "code":  "H8",
+                       "series":  "H",
+                       "nameZh":  "藕灰",
+                       "hex":  "#E7D6DB",
+                       "rgb":  [
+                                   231,
+                                   214,
+                                   219
+                               ]
+                   },
+                   {
+                       "code":  "H9",
+                       "series":  "H",
+                       "nameZh":  "银灰",
+                       "hex":  "#EDEDED",
+                       "rgb":  [
+                                   237,
+                                   237,
+                                   237
+                               ]
+                   },
+                   {
+                       "code":  "H10",
+                       "series":  "H",
+                       "nameZh":  "暖灰",
+                       "hex":  "#EEE9EA",
+                       "rgb":  [
+                                   238,
+                                   233,
+                                   234
+                               ]
+                   },
+                   {
+                       "code":  "H11",
+                       "series":  "H",
+                       "nameZh":  "蓝灰",
+                       "hex":  "#CECDD5",
+                       "rgb":  [
+                                   206,
+                                   205,
+                                   213
+                               ]
+                   },
+                   {
+                       "code":  "H12",
+                       "series":  "H",
+                       "nameZh":  "象牙白",
+                       "hex":  "#FFF5ED",
+                       "rgb":  [
+                                   255,
+                                   245,
+                                   237
+                               ]
+                   },
+                   {
+                       "code":  "H13",
+                       "series":  "H",
+                       "nameZh":  "米白",
+                       "hex":  "#F5ECD2",
+                       "rgb":  [
+                                   245,
+                                   236,
+                                   210
+                               ]
+                   },
+                   {
+                       "code":  "H14",
+                       "series":  "H",
+                       "nameZh":  "青灰",
+                       "hex":  "#CFD7D3",
+                       "rgb":  [
+                                   207,
+                                   215,
+                                   211
+                               ]
+                   },
+                   {
+                       "code":  "H15",
+                       "series":  "H",
+                       "nameZh":  "雾灰",
+                       "hex":  "#98A6A8",
+                       "rgb":  [
+                                   152,
+                                   166,
+                                   168
+                               ]
+                   },
+                   {
+                       "code":  "H16",
+                       "series":  "H",
+                       "nameZh":  "墨黑",
+                       "hex":  "#1D1414",
+                       "rgb":  [
+                                   29,
+                                   20,
+                                   20
+                               ]
+                   },
+                   {
+                       "code":  "H17",
+                       "series":  "H",
+                       "nameZh":  "冷灰",
+                       "hex":  "#F1EDED",
+                       "rgb":  [
+                                   241,
+                                   237,
+                                   237
+                               ]
+                   },
+                   {
+                       "code":  "H18",
+                       "series":  "H",
+                       "nameZh":  "乳白",
+                       "hex":  "#FFFDF0",
+                       "rgb":  [
+                                   255,
+                                   253,
+                                   240
+                               ]
+                   },
+                   {
+                       "code":  "H19",
+                       "series":  "H",
+                       "nameZh":  "暖白",
+                       "hex":  "#F6EFE2",
+                       "rgb":  [
+                                   246,
+                                   239,
+                                   226
+                               ]
+                   },
+                   {
+                       "code":  "H20",
+                       "series":  "H",
+                       "nameZh":  "钢灰",
+                       "hex":  "#949FA3",
+                       "rgb":  [
+                                   148,
+                                   159,
+                                   163
+                               ]
+                   },
+                   {
+                       "code":  "H21",
+                       "series":  "H",
+                       "nameZh":  "奶油白",
+                       "hex":  "#FFFBE1",
+                       "rgb":  [
+                                   255,
+                                   251,
+                                   225
+                               ]
+                   },
+                   {
+                       "code":  "H22",
+                       "series":  "H",
+                       "nameZh":  "淡紫灰",
+                       "hex":  "#CACAD4",
+                       "rgb":  [
+                                   202,
+                                   202,
+                                   212
+                               ]
+                   },
+                   {
+                       "code":  "H23",
+                       "series":  "H",
+                       "nameZh":  "橄榄灰",
+                       "hex":  "#9A9D94",
+                       "rgb":  [
+                                   154,
+                                   157,
+                                   148
+                               ]
+                   },
+                   {
+                       "code":  "M1",
+                       "series":  "M",
+                       "nameZh":  "莫兰迪绿",
+                       "hex":  "#BCC6B8",
+                       "rgb":  [
+                                   188,
+                                   198,
+                                   184
+                               ]
+                   },
+                   {
+                       "code":  "M2",
+                       "series":  "M",
+                       "nameZh":  "莫兰迪灰绿",
+                       "hex":  "#8AA386",
+                       "rgb":  [
+                                   138,
+                                   163,
+                                   134
+                               ]
+                   },
+                   {
+                       "code":  "M3",
+                       "series":  "M",
+                       "nameZh":  "灰青",
+                       "hex":  "#697D80",
+                       "rgb":  [
+                                   105,
+                                   125,
+                                   128
+                               ]
+                   },
+                   {
+                       "code":  "M4",
+                       "series":  "M",
+                       "nameZh":  "莫兰迪米",
+                       "hex":  "#E3D2BC",
+                       "rgb":  [
+                                   227,
+                                   210,
+                                   188
+                               ]
+                   },
+                   {
+                       "code":  "M5",
+                       "series":  "M",
+                       "nameZh":  "灰米",
+                       "hex":  "#D0CCAA",
+                       "rgb":  [
+                                   208,
+                                   204,
+                                   170
+                               ]
+                   },
+                   {
+                       "code":  "M6",
+                       "series":  "M",
+                       "nameZh":  "灰卡其",
+                       "hex":  "#B0A782",
+                       "rgb":  [
+                                   176,
+                                   167,
+                                   130
+                               ]
+                   },
+                   {
+                       "code":  "M7",
+                       "series":  "M",
+                       "nameZh":  "灰驼",
+                       "hex":  "#B4A497",
+                       "rgb":  [
+                                   180,
+                                   164,
+                                   151
+                               ]
+                   },
+                   {
+                       "code":  "M8",
+                       "series":  "M",
+                       "nameZh":  "灰玫",
+                       "hex":  "#B38281",
+                       "rgb":  [
+                                   179,
+                                   130,
+                                   129
+                               ]
+                   },
+                   {
+                       "code":  "M9",
+                       "series":  "M",
+                       "nameZh":  "莫兰迪灰棕",
+                       "hex":  "#A58767",
+                       "rgb":  [
+                                   165,
+                                   135,
+                                   103
+                               ]
+                   },
+                   {
+                       "code":  "M10",
+                       "series":  "M",
+                       "nameZh":  "莫兰迪灰紫",
+                       "hex":  "#C5B2BC",
+                       "rgb":  [
+                                   197,
+                                   178,
+                                   188
+                               ]
+                   },
+                   {
+                       "code":  "M11",
+                       "series":  "M",
+                       "nameZh":  "灰紫红",
+                       "hex":  "#9F7594",
+                       "rgb":  [
+                                   159,
+                                   117,
+                                   148
+                               ]
+                   },
+                   {
+                       "code":  "M12",
+                       "series":  "M",
+                       "nameZh":  "深灰紫",
+                       "hex":  "#644749",
+                       "rgb":  [
+                                   100,
+                                   71,
+                                   73
+                               ]
+                   },
+                   {
+                       "code":  "M13",
+                       "series":  "M",
+                       "nameZh":  "灰橙",
+                       "hex":  "#D19066",
+                       "rgb":  [
+                                   209,
+                                   144,
+                                   102
+                               ]
+                   },
+                   {
+                       "code":  "M14",
+                       "series":  "M",
+                       "nameZh":  "灰红",
+                       "hex":  "#C77362",
+                       "rgb":  [
+                                   199,
+                                   115,
+                                   98
+                               ]
+                   },
+                   {
+                       "code":  "M15",
+                       "series":  "M",
+                       "nameZh":  "莫兰迪中灰",
+                       "hex":  "#757D78",
+                       "rgb":  [
+                                   117,
+                                   125,
+                                   120
+                               ]
+                   }
+               ]
+}
