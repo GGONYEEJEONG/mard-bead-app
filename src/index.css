@@ -253,10 +253,7 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
 .bead-badge.is-missing { background: #ffe4e6; color: #e11d48; }
 .bead.is-missing .bead-code { color: #e11d48; }
 
-/* ───────── 도안 만들기: 왼쪽 사진 창 ───────── */
-.maker-cols { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; }
-.maker-left { display: flex; flex-direction: column; gap: 14px; }
-.maker-cols > main.maker-right { padding-top: 0; }
+/* ───────── 도안 만들기: 사진 끌어 놓기 창 ───────── */
 .drop {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center;
   padding: 28px 16px; border: 2px dashed #cfc8bf; border-radius: 16px; background: var(--surface); color: var(--ink-2);
@@ -267,15 +264,23 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
 .drop.is-over { border-color: var(--accent); background: #f3efe9; color: var(--ink); }
 .drop-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
 .drop-actions { display: flex; gap: 8px; }
-.only-wide { display: none; }
-@media (max-width: 899px) {
-  .maker-left.is-result { display: none; }
+
+/* PC 넓은 화면: 왼쪽 설정(고정) + 가운데 미리보기 */
+.maker.is-wide { max-width: 1440px; }
+.maker.is-wide .maker-cols {
+  display: grid; grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); align-items: start; gap: 24px; padding-top: 14px;
 }
-@media (min-width: 900px) {
-  .maker { max-width: 1280px; }
-  .maker-cols { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); align-items: start; gap: 20px; }
-  .maker-left { position: sticky; top: 76px; max-height: calc(100dvh - 160px); overflow: auto; }
-  .drop:not(.is-compact) { min-height: 320px; }
-  .only-wide { display: inline-flex; }
+.maker.is-wide .maker-left {
+  position: sticky; top: 76px; max-height: calc(100dvh - 170px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 14px; padding-right: 4px;
 }
-.maker-left > * { flex-shrink: 0; }
+.maker.is-wide .maker-left > * { flex-shrink: 0; }
+.maker.is-wide .maker-left .make-bar { bottom: 0; padding: 8px 0 4px; background: var(--bg); }
+.maker.is-wide main.maker-right { padding-top: 0; min-width: 0; }
+.preview-bar { display: flex; align-items: center; gap: 12px; }
+.preview-bar .tabs { flex: 1; margin: 0; }
+.preview-empty {
+  display: flex; align-items: center; justify-content: center; min-height: 420px; padding: 24px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface); text-align: center;
+}
+.preview-empty .upload { max-width: 460px; }

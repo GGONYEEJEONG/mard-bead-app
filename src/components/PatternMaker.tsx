@@ -59,6 +59,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [saving, setSaving] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const topRef = useRef<HTMLDivElement>(null)
+  const wide = useWide()
 
   // '내 색' 탭에서 바꾼 보유 색을 돌아올 때 다시 읽는다
   useEffect(() => {
@@ -193,7 +194,6 @@ export function PatternMaker({ active }: { active: boolean }) {
   }
 
   // ───────── 화면 ─────────
-  // 넓은 화면(PC): 왼쪽 = 사진 끌어 놓기·자르기, 오른쪽 = 크기·옵션·결과. 좁은 화면(휴대폰): 위아래 한 줄.
 
   const pickInput = (label: string, cls: string, capture?: 'environment') => (
     <label className={cls}>
@@ -233,151 +233,12 @@ export function PatternMaker({ active }: { active: boolean }) {
     </section>
   )
 
-  const isResult = screen === 'result' && !!made && !!view && !!summary
-  const left = (
-    <aside className={`maker-left${isResult ? ' is-result' : ''}`}>
-      {dropZone}
-      {cropSection}
-      {isResult && (
-        <button type="button" className="btn primary wide only-wide" onClick={make} disabled={busy}>
-          {busy ? '만드는 중…' : '이 설정으로 다시 만들기'}
-        </button>
-      )}
-    </aside>
-  )
+  const hasResult = !!made && !!view && !!summary
+  const r = made?.result
+  const makeLabel = busy ? '만드는 중…' : made ? '이 설정으로 다시 만들기' : '도안 만들기'
 
-  let header: React.ReactNode
-  let right: React.ReactNode
-  if (!source) {
-    header = (
-      <div className="top-row">
-        <h1>도안 만들기</h1>
-        <p className="summary">벽 부착</p>
-      </div>
-    )
-    right = (
-      <div className="upload">
-        <p className="upload-lead">사진이나 그림을 올리면 MARD 비즈 도안으로 바꿔 드려요.</p>
-        <p className="hint">다른 사람의 그림·캐릭터로 만든 도안은 개인 소장용으로만 써 주세요.</p>
-        <p className="hint">올린 이미지의 저작권 책임은 이미지를 올린 사용자에게 있으며, 이 사이트 제작자는 책임지지 않습니다.</p>
-        {owned.size === 0 && <p className="notice">아직 '내 색'에 체크한 색이 없어서 221색 전체로 만든 추천 색 도안만 보여 드려요.</p>}
-        {error && <p className="notice">{error}</p>}
-      </div>
-    )
-  } else if (isResult && made && view && summary) {
-    const r = made.result
-    header = (
-      <>
-          <div className="top-row">
-            <button type="button" className="btn small" onClick={() => setScreen('setup')}>‹ 설정</button>
-            <h1>도안</h1>
-            <button type="button" className="btn small primary-solid" onClick={savePng} disabled={saving}>
-              {saving ? '만드는 중…' : 'PNG 저장'}
-            </button>
-          </div>
-          <nav className="tabs seg" aria-label="도안 종류">
-            <button type="button" className={which === 'mine' ? 'tab is-active' : 'tab'} aria-pressed={which === 'mine'} disabled={!r.mine} onClick={() => setWhich('mine')}>
-              내 색 도안
-            </button>
-            <button type="button" className={which === 'recommended' ? 'tab is-active' : 'tab'} aria-pressed={which === 'recommended'} onClick={() => setWhich('recommended')}>
-              추천 색 도안
-            </button>
-          </nav>
-      </>
-    )
-    right = (
-      <>
-          {!r.mine && <p className="notice">'내 색'에 체크한 색이 없어 추천 색 도안만 만들었어요.</p>}
-          {ownedChanged && (
-            <p className="notice">
-              보유 색이 바뀌었어요.{' '}
-              <button type="button" className="link-btn" onClick={make} disabled={busy}>다시 만들기</button>
-            </p>
-          )}
-
-          <PatternGrid
-            cols={r.cols}
-            rows={r.rows}
-            cells={view.cells}
-            colors={palette.colors}
-            boardCells={made.boardCells}
-            missing={missingFn}
-            original={made.originalUrl}
-            showOriginal={showOriginal}
-          />
-          <div className="row-actions">
-            <label className="switch">
-              <input type="checkbox" checked={showOriginal} onChange={(e) => setShowOriginal(e.target.checked)} />
-              <span className="switch-track" aria-hidden="true" />
-              원본 보기
-            </label>
-            <span className="legend-note">
-              {made.boardCells}칸 판 경계는 <b className="blue">파란 점선</b>
-              {missingFn && <>, 없는 색은 <b className="red">빨간 모서리</b></>}
-            </span>
-          </div>
-
-          <section className="card summary-card" aria-label="도안 결과 요약">
-            <h2>도안 결과 요약</h2>
-            <p>
-              벽 부착 · <b>{summary.cols}×{summary.rows}칸</b> · 약 {summary.widthCm}×{summary.heightCm}cm · {made.boardCells}칸 판{' '}
-              <b>{summary.boards.total}장</b>
-              {summary.boards.total > 1 && ` (가로 ${summary.boards.across} × 세로 ${summary.boards.down})`}
-            </p>
-            <p>
-              색 <b>{summary.used.length}개</b> · 비즈 <b>{summary.total.toLocaleString('ko-KR')}알</b>
-            </p>
-            <p>
-              없는 색:{' '}
-              {summary.missing.length ? <span className="red">{summary.missing.map((u) => u.code).join(', ')}</span> : '없음'}
-            </p>
-            <p>
-              1,000알 넘는 색:{' '}
-              {summary.overSet.length ? <span className="red">{summary.overSet.map((u) => `${u.code}(${u.count.toLocaleString('ko-KR')})`).join(', ')}</span> : '없음'}
-            </p>
-            <p>
-              손볼 곳:{' '}
-              {summary.fixCount
-                ? `${summary.fixes.join(', ')}${summary.fixCount > summary.fixes.length ? ` 외 ${summary.fixCount - summary.fixes.length}곳` : ''} — 혼자 떨어진 1칸이에요. 눈·점이면 그대로 두고, 아니면 옆 색으로 바꿔 주세요.`
-                : '없음'}
-            </p>
-            {view.cleaned > 0 && <p className="muted">외톨이 정리로 {view.cleaned}칸을 주변 색으로 바꿨어요.</p>}
-            {summary.boards.total > 1 && (
-              <p className="muted">다림질: 판을 이어 붙인 채 다림질 종이를 덮고 한 번에 다리면 판 사이 이음새가 튼튼해요.</p>
-            )}
-            <p className="muted">cm는 판마다 칸 간격이 조금 달라 대략값이에요. 계산 {Math.round(r.ms).toLocaleString('ko-KR')}ms.</p>
-          </section>
-
-          {which === 'recommended' && summary.missing.length > 0 && (
-            <section className="card">
-              <h2>사면 좋은 색 <span className="muted">{summary.missing.length}색</span></h2>
-              <BeadList items={summary.missing} colors={palette.colors} />
-            </section>
-          )}
-
-          <section className="card">
-            <h2>
-              비즈 목록 <span className="muted">총 {summary.total.toLocaleString('ko-KR')}알</span>
-            </h2>
-            <BeadList items={summary.used} colors={palette.colors} />
-          </section>
-          {error && <p className="notice">{error}</p>}
-          <Credit />
-      </>
-    )
-  } else {
-    header = (
-      <div className="top-row">
-        <h1>도안 만들기</h1>
-        {made && (
-          <button type="button" className="btn small" onClick={() => setScreen('result')}>
-            도안 보기 ›
-          </button>
-        )}
-      </div>
-    )
-    right = (
-      <>
+  const settings = source && (
+    <>
         <section className="step">
           <h2>2. 크기 (긴 변 칸 수)</h2>
           <div className="choice">
@@ -476,25 +337,225 @@ export function PatternMaker({ active }: { active: boolean }) {
           </p>
         </section>
 
+      {error && <p className="notice">{error}</p>}
+      <div className="make-bar">
+        <button type="button" className="btn primary wide" onClick={make} disabled={busy}>
+          {wide ? makeLabel : busy ? '만드는 중…' : '도안 만들기'}
+        </button>
+      </div>
+    </>
+  )
+
+  const intro = (
+    <div className="upload">
+        <p className="upload-lead">사진이나 그림을 올리면 MARD 비즈 도안으로 바꿔 드려요.</p>
+        <p className="hint">다른 사람의 그림·캐릭터로 만든 도안은 개인 소장용으로만 써 주세요.</p>
+        <p className="hint">올린 이미지의 저작권 책임은 이미지를 올린 사용자에게 있으며, 이 사이트 제작자는 책임지지 않습니다.</p>
+        {owned.size === 0 && <p className="notice">아직 '내 색'에 체크한 색이 없어서 221색 전체로 만든 추천 색 도안만 보여 드려요.</p>}
         {error && <p className="notice">{error}</p>}
-        <div className="make-bar">
-          <button type="button" className="btn primary wide" onClick={make} disabled={busy}>
-            {busy ? '만드는 중…' : '도안 만들기'}
-          </button>
+    </div>
+  )
+
+  const savePngBtn = (
+    <button type="button" className="btn small primary-solid" onClick={savePng} disabled={saving}>
+      {saving ? '만드는 중…' : 'PNG 저장'}
+    </button>
+  )
+
+  const tabs = r && (
+          <nav className="tabs seg" aria-label="도안 종류">
+      <button type="button" className={which === 'mine' ? 'tab is-active' : 'tab'} aria-pressed={which === 'mine'} disabled={!r.mine} onClick={() => setWhich('mine')}>
+        내 색 도안
+      </button>
+      <button type="button" className={which === 'recommended' ? 'tab is-active' : 'tab'} aria-pressed={which === 'recommended'} onClick={() => setWhich('recommended')}>
+        추천 색 도안
+      </button>
+    </nav>
+  )
+
+  const resultBody = r && made && view && summary && (
+    <>
+          {!r.mine && <p className="notice">'내 색'에 체크한 색이 없어 추천 색 도안만 만들었어요.</p>}
+          {ownedChanged && (
+            <p className="notice">
+              보유 색이 바뀌었어요.{' '}
+              <button type="button" className="link-btn" onClick={make} disabled={busy}>다시 만들기</button>
+            </p>
+          )}
+
+          <PatternGrid
+            cols={r.cols}
+            rows={r.rows}
+            cells={view.cells}
+            colors={palette.colors}
+            boardCells={made.boardCells}
+            missing={missingFn}
+            original={made.originalUrl}
+            showOriginal={showOriginal}
+          />
+          <div className="row-actions">
+            <label className="switch">
+              <input type="checkbox" checked={showOriginal} onChange={(e) => setShowOriginal(e.target.checked)} />
+              <span className="switch-track" aria-hidden="true" />
+              원본 보기
+            </label>
+            <span className="legend-note">
+              {made.boardCells}칸 판 경계는 <b className="blue">파란 점선</b>
+              {missingFn && <>, 없는 색은 <b className="red">빨간 모서리</b></>}
+            </span>
+          </div>
+
+          <section className="card summary-card" aria-label="도안 결과 요약">
+            <h2>도안 결과 요약</h2>
+            <p>
+              벽 부착 · <b>{summary.cols}×{summary.rows}칸</b> · 약 {summary.widthCm}×{summary.heightCm}cm · {made.boardCells}칸 판{' '}
+              <b>{summary.boards.total}장</b>
+              {summary.boards.total > 1 && ` (가로 ${summary.boards.across} × 세로 ${summary.boards.down})`}
+            </p>
+            <p>
+              색 <b>{summary.used.length}개</b> · 비즈 <b>{summary.total.toLocaleString('ko-KR')}알</b>
+            </p>
+            <p>
+              없는 색:{' '}
+              {summary.missing.length ? <span className="red">{summary.missing.map((u) => u.code).join(', ')}</span> : '없음'}
+            </p>
+            <p>
+              1,000알 넘는 색:{' '}
+              {summary.overSet.length ? <span className="red">{summary.overSet.map((u) => `${u.code}(${u.count.toLocaleString('ko-KR')})`).join(', ')}</span> : '없음'}
+            </p>
+            <p>
+              손볼 곳:{' '}
+              {summary.fixCount
+                ? `${summary.fixes.join(', ')}${summary.fixCount > summary.fixes.length ? ` 외 ${summary.fixCount - summary.fixes.length}곳` : ''} — 혼자 떨어진 1칸이에요. 눈·점이면 그대로 두고, 아니면 옆 색으로 바꿔 주세요.`
+                : '없음'}
+            </p>
+            {view.cleaned > 0 && <p className="muted">외톨이 정리로 {view.cleaned}칸을 주변 색으로 바꿨어요.</p>}
+            {summary.boards.total > 1 && (
+              <p className="muted">다림질: 판을 이어 붙인 채 다림질 종이를 덮고 한 번에 다리면 판 사이 이음새가 튼튼해요.</p>
+            )}
+            <p className="muted">cm는 판마다 칸 간격이 조금 달라 대략값이에요. 계산 {Math.round(r.ms).toLocaleString('ko-KR')}ms.</p>
+          </section>
+
+          {which === 'recommended' && summary.missing.length > 0 && (
+            <section className="card">
+              <h2>사면 좋은 색 <span className="muted">{summary.missing.length}색</span></h2>
+              <BeadList items={summary.missing} colors={palette.colors} />
+            </section>
+          )}
+
+          <section className="card">
+            <h2>
+              비즈 목록 <span className="muted">총 {summary.total.toLocaleString('ko-KR')}알</span>
+            </h2>
+            <BeadList items={summary.used} colors={palette.colors} />
+          </section>
+          {error && <p className="notice">{error}</p>}
+          <Credit />
+    </>
+  )
+
+  // ── 넓은 화면(PC): 왼쪽 = 사진·자르기·크기·옵션(고정), 가운데 = 도안 미리보기 ──
+  if (wide) {
+    return (
+      <div className="maker is-wide" ref={topRef}>
+        <header className="top">
+          <div className="top-row">
+            <h1>도안 만들기</h1>
+            <p className="summary">벽 부착</p>
+          </div>
+        </header>
+        <div className="maker-cols">
+          <aside className="maker-left">
+            {dropZone}
+            {cropSection}
+            {settings}
+            {!source && error && <p className="notice">{error}</p>}
+          </aside>
+          <main className="maker-right preview">
+            {hasResult ? (
+              <>
+                <div className="preview-bar">
+                  {tabs}
+                  {savePngBtn}
+                </div>
+                {busy && <p className="notice">새 설정으로 다시 만드는 중이에요…</p>}
+                {resultBody}
+              </>
+            ) : (
+              <div className="preview-empty">
+                {source ? (
+                  <p className="upload-lead">{busy ? '도안을 만드는 중이에요…' : "왼쪽에서 크기·옵션을 정하고 '도안 만들기'를 누르면 여기에 미리보기가 나와요."}</p>
+                ) : (
+                  intro
+                )}
+              </div>
+            )}
+          </main>
         </div>
-      </>
+      </div>
+    )
+  }
+
+  // ── 좁은 화면(휴대폰): 사진 → 설정 → 결과를 한 화면씩 ──
+  if (screen === 'result' && hasResult) {
+    return (
+      <div className="maker" ref={topRef}>
+        <header className="top">
+          <div className="top-row">
+            <button type="button" className="btn small" onClick={() => setScreen('setup')}>‹ 설정</button>
+            <h1>도안</h1>
+            {savePngBtn}
+          </div>
+          {tabs}
+        </header>
+        <main>{resultBody}</main>
+      </div>
     )
   }
 
   return (
     <div className="maker" ref={topRef}>
-      <header className="top">{header}</header>
-      <div className="maker-cols">
-        {left}
-        <main className="maker-right">{right}</main>
-      </div>
+      <header className="top">
+        <div className="top-row">
+          <h1>도안 만들기</h1>
+          {made ? (
+            <button type="button" className="btn small" onClick={() => setScreen('result')}>
+              도안 보기 ›
+            </button>
+          ) : (
+            <p className="summary">벽 부착</p>
+          )}
+        </div>
+      </header>
+      <main>
+        {dropZone}
+        {source ? (
+          <>
+            {cropSection}
+            {settings}
+          </>
+        ) : (
+          intro
+        )}
+      </main>
     </div>
   )
+}
+
+const WIDE_QUERY = '(min-width: 900px)'
+
+/** PC처럼 넓은 화면인지(창 크기를 바꾸면 따라 바뀜) */
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(WIDE_QUERY).matches)
+  useEffect(() => {
+    const mq = window.matchMedia?.(WIDE_QUERY)
+    if (!mq) return
+    const on = () => setWide(mq.matches)
+    on()
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return wide
 }
 
 function Credit() {
