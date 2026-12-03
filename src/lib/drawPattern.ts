@@ -19,6 +19,8 @@ export interface DrawOptions {
   showCodes: boolean
   /** 판 테두리 칸 수(1판 도안). 0보다 크면 실제 판처럼 바깥 줄을 회색으로 칠하고, 굵은 선·눈금을 그 안쪽부터 센다 */
   inset?: number
+  /** 키링 고리 빈칸(빨간 동그라미로 표시) */
+  hole?: { row: number; col: number } | null
 }
 
 /** 눈금 여백(칸 1.4개) */
@@ -100,6 +102,15 @@ export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offse
         ctx.closePath()
         ctx.fill()
       }
+  }
+
+  // 키링 고리 빈칸: 빨간 동그라미(여기에 고리를 끼움)
+  if (o.hole) {
+    ctx.strokeStyle = '#e11d48'
+    ctx.lineWidth = Math.max(1.5, s * 0.14)
+    ctx.beginPath()
+    ctx.arc(ox + o.hole.col * s + s / 2, oy + o.hole.row * s + s / 2, s * 0.32, 0, Math.PI * 2)
+    ctx.stroke()
   }
 
   if (o.showCodes) drawCodes(ctx, o, offsetX, offsetY)

@@ -60,7 +60,7 @@ describe('runPattern', () => {
   it('1판 도안의 손볼 곳은 판 테두리 안쪽부터 센다', () => {
     const counts = new Int32Array(palette.colors.length)
     counts[0] = 1
-    const p = { cells: new Int16Array(52 * 52), counts, total: 1, cleaned: 0, lone: [{ row: 1, col: 10, color: 0 }] }
+    const p = { cols: 52, rows: 52, cells: new Int16Array(52 * 52), counts, total: 1, cleaned: 0, lone: [{ row: 1, col: 10, color: 0 }] }
     expect(summarize(p, 52, 52, palette.colors, new Set()).fixes[0]).toMatch(/^2행 11열/)
     expect(summarize(p, 52, 52, palette.colors, new Set(), 52, 6, 1).fixes[0]).toMatch(/^1행 10열/)
   })
@@ -83,5 +83,26 @@ describe('runPattern', () => {
     expect(s.missing.length).toBe(s.used.length) // 빨강·파랑은 보유하지 않음
     expect(s.boards.total).toBe(1)
     expect(s.widthCm).toBe('1.0')
+  })
+  it('키링: 테두리·고리까지 포함해 긴 변이 정한 칸 수 안, 고리 빈칸은 비어 있다', () => {
+    // 200×200 흰 바탕에 분홍 원
+    const w = 200, data = new Uint8ClampedArray(w * w * 4)
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+      const inside = (x - 100) ** 2 + (y - 100) ** 2 < 80 ** 2
+      data.set(inside ? [245, 160, 180, 255] : [255, 255, 255, 255], (y * w + x) * 4)
+    }
+    const kopts: PatternOptions = { ...opts, longSide: 20, maxColors: 12, sampling: 'dominant', keyring: { border: 'H7', hook: true, hookShift: 0 } }
+    const r = runPattern({ width: w, height: w, data }, kopts, palette.colors, new Set(['H2', 'F1']))
+    expect(Math.max(r.cols, r.rows)).toBe(20)
+    const rec = r.recommended
+    expect(rec.hole).toBeTruthy()
+    expect(rec.cells[rec.hole!.row * rec.cols + rec.hole!.col]).toBe(EMPTY)
+    const h7 = palette.colors.findIndex((c) => c.code === 'H7')
+    expect(rec.counts[h7]).toBeGreaterThan(0)
+    expect(rec.cells[(rec.hole!.row - 1) * rec.cols + rec.hole!.col]).toBe(h7)
+    // 내 색에 H7이 없으면 가진 색 중 가장 가까운 색으로 두른다
+    const used = new Set([...r.mine!.cells].filter((v) => v !== EMPTY).map((v) => palette.colors[v].code))
+    for (const c of used) expect(['H2', 'F1']).toContain(c)
+    expect(r.bigPieces).toBe(1)
   })
 })

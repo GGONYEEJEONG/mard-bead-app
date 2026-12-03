@@ -284,3 +284,10 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
   border: 1px solid var(--line); border-radius: 16px; background: var(--surface); text-align: center;
 }
 .preview-empty .upload { max-width: 460px; }
+
+/* 키링 옵션 */
+.border-pick { display: inline-flex; align-items: center; gap: 6px; }
+.border-pick select { font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: inherit; }
+.border-pick .swatch { width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.2); flex: none; }
+.hook-move { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hook-pos { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; }
