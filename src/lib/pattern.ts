@@ -483,6 +483,8 @@ export interface PatternOptions {
   removeRim: boolean
   /** 판 맞춤: 0이 아니면 결과를 이 칸 수의 정사각형 판으로 만들고, 그림은 가운데에 사방 BOARD_MARGIN칸 여백을 두고 넣는다 */
   boardFit?: number
+  /** 판 맞춤일 때 그림 비율을 무시하고 안쪽(판 − 사방 여백)을 가로·세로 모두 꽉 채운다 */
+  fillBoard?: boolean
   /** 칸 색 정하기: average=영역 평균(사진에 유리), dominant=최다 색(그림의 회색 번짐 방지) */
   sampling: 'average' | 'dominant'
 }

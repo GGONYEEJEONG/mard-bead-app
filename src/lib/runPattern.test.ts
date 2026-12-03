@@ -33,6 +33,19 @@ describe('runPattern', () => {
     }
     expect(r.recommended.total).toBe(16) // 그림 4×4칸
   })
+  it('판 꽉 채우기: 세로로 긴 그림도 안쪽 칸을 가로·세로 모두 채운다', () => {
+    const w = 8, h = 16
+    const data = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < w * h; i++) data.set([230, 40, 40, 255], i * 4)
+    const tall = { width: w, height: h, data }
+    const keep = runPattern(tall, { ...opts, removeBg: false, boardFit: 10 }, palette.colors, new Set())
+    expect(keep.recommended.total).toBe(4 * 8) // 비율 유지: 4×8칸
+    const fill = runPattern(tall, { ...opts, removeBg: false, boardFit: 10, fillBoard: true }, palette.colors, new Set())
+    expect([fill.cols, fill.rows]).toEqual([10, 10])
+    expect(fill.recommended.total).toBe(8 * 8) // 사방 1칸 빼고 꽉
+    expect(fill.recommended.cells[0]).toBe(EMPTY)
+    expect(fill.recommended.cells[11]).not.toBe(EMPTY)
+  })
   it('내 색·추천 색 두 도안을 만들고, 보유 색이 없으면 내 색 도안은 null', () => {
     const r = runPattern(sample(), opts, palette.colors, new Set())
     expect(r.cols).toBe(4)

@@ -49,6 +49,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [removeRim, setRemoveRim] = useState(true)
   const [bgTol, setBgTol] = useState<number>(SETTINGS.bgTolerance.default)
   const [sampling, setSampling] = useState<PatternOptions['sampling']>('dominant')
+  const [fillBoard, setFillBoard] = useState(false)
   const [boardCells, setBoardCells] = useState<number>(SETTINGS.boardCells)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -133,7 +134,7 @@ export function PatternMaker({ active }: { active: boolean }) {
     setError('')
     try {
       const pixels = cropPixels(source.canvas, crop)
-      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0 }
+      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0, fillBoard }
       const ownedNow = readOwned()
       setOwned(ownedNow)
       const result = await makePattern(pixels, options, [...ownedNow])
@@ -264,7 +265,7 @@ export function PatternMaker({ active }: { active: boolean }) {
           <p className="size-info">
             {sizeKey === 'board' ? (
               <>
-                <b>{boardCells}×{boardCells}칸 판 1장</b> · 약 {approxCm(boardCells)}cm · 그림은 가운데에 최대 {boardCells - 2 * BOARD_MARGIN}칸, 사방 {BOARD_MARGIN}칸 여백
+                <b>{boardCells}×{boardCells}칸 판 1장</b> · 약 {approxCm(boardCells)}cm · 사방 {BOARD_MARGIN}칸 여백, 안쪽 {boardCells - 2 * BOARD_MARGIN}×{boardCells - 2 * BOARD_MARGIN}칸에 그림
               </>
             ) : (
               <>
@@ -272,6 +273,20 @@ export function PatternMaker({ active }: { active: boolean }) {
               </>
             )}
           </p>
+          {sizeKey === 'board' && (
+            <>
+              <label className="switch">
+                <input type="checkbox" checked={fillBoard} onChange={(e) => setFillBoard(e.target.checked)} />
+                <span className="switch-track" aria-hidden="true" />
+                {boardCells - 2 * BOARD_MARGIN}×{boardCells - 2 * BOARD_MARGIN}칸 꽉 채우기
+              </label>
+              <p className="hint">
+                {fillBoard
+                  ? '그림을 늘려서 가로·세로 모두 채워요. 여백은 사방 정확히 1칸이지만 모양이 조금 바뀔 수 있어요.'
+                  : '그림 비율을 지켜요. 긴 쪽만 꽉 차고, 짧은 쪽은 그만큼 여백이 넓어져요.'}
+              </p>
+            </>
+          )}
           {removeBg && sizeKey !== 'board' && <p className="hint">배경을 지우면 남는 여백을 잘라 그림에 칸을 다 써요. 그래서 짧은 변 칸 수가 조금 달라질 수 있어요.</p>}
         </section>
 
