@@ -18,10 +18,14 @@ import {
   stripBorderLines,
   BOARD_MARGIN,
   trimTransparent,
+  removeSpecks,
   type LoneCell,
   type PatternOptions,
   type RgbaImage,
 } from './pattern'
+
+/** 이 비율(칸 넓이 대비)보다 작은 떨어진 조각은 지운다 */
+const SPECK_CELL_SHARE = 0.5
 
 export interface PaletteColor {
   code: string
@@ -72,10 +76,15 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   }
   // 흰 스티커 테두리: 이미지 긴 변의 1.2% 두께까지만 지운다
   if (opts.removeRim) src = removeLightRim(src, Math.max(2, Math.round(Math.max(img.width, img.height) * RIM_DEPTH)))
-  // 투명 여백을 잘라 칸을 그림에 다 쓴다
-  src = trimTransparent(src)
   const fit = opts.boardFit ?? 0
   const long = fit > 0 ? Math.max(1, fit - 2 * BOARD_MARGIN) : opts.longSide
+  // 비즈 반 알보다 작은 떨어진 조각(캡처 모서리 찌꺼기 등)은 지운다
+  if (removed > 0) {
+    const cellPx = Math.max(src.width, src.height) / long
+    src = removeSpecks(src, Math.max(4, SPECK_CELL_SHARE * cellPx * cellPx))
+  }
+  // 투명 여백을 잘라 칸을 그림에 다 쓴다
+  src = trimTransparent(src)
   // 꽉 채우기: 가로·세로 모두 안쪽 칸 수로(그림이 늘어난다)
   const [gc, gr] = fit > 0 && opts.fillBoard ? [long, long] : gridSize(src.width, src.height, long)
   // 윤곽선 밝기 기준은 그림마다(검은 선 / 짙은 갈색 선)

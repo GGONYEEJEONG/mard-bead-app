@@ -38,6 +38,21 @@ export function boardsNeeded(cols: number, rows: number, boardCells: number): { 
  * 가장자리와 이어지지 않은 안쪽 픽셀은 같은 색이어도 남긴다(윤곽선 안쪽의 검정 옷 등).
  * 이미 투명한 픽셀은 통로로 쓴다(투명 PNG도 그대로 동작). 원본은 건드리지 않고 새 이미지를 돌려준다.
  */
+/** 가장자리에서 이 비율 이상인 색 묶음은 배경색 후보 */
+const BG_SEED_SHARE = 0.15
+/** 배경색 후보가 이보다 많으면 장면 그림으로 보고 배경을 지우지 않는다 */
+const BG_MAX_SEEDS = 2
+/** 배경색 후보가 가장자리를 이 비율 이상 덮어야 배경을 지운다 */
+const BG_MIN_COVER = 0.6
+/** 끊긴 윤곽선 틈 막기 폭(짧은 변 대비) */
+const BG_GAP_FRAC = 0.01
+/** 틈 막기 폭 최대(픽셀) */
+const BG_GAP_MAX = 4
+/** 틈 막기로 덜 지워진 양이 그림의 이 비율을 넘으면 '새어 들어감'으로 보고 막은 결과를 쓴다 */
+const BG_LEAK_FRAC = 0.03
+/** 배경색 후보가 둘일 때 서로 이 거리(ΔE2000) 안이어야(체크무늬처럼) 배경으로 본다 */
+const BG_SEED_PAIR_DE = 15
+
 export function removeBackground(img: RgbaImage, tolerance: number): { image: RgbaImage; removed: number } {
   const { width: w, height: h } = img
   const src = img.data
@@ -45,12 +60,17 @@ export function removeBackground(img: RgbaImage, tolerance: number): { image: Rg
   const n = w * h
   if (n === 0) return { image: { width: w, height: h, data: out }, removed: 0 }
 
-  // 가장자리 불투명 픽셀 평균색
-  let sr = 0, sg = 0, sb = 0, cnt = 0
+  // 가장자리 불투명 픽셀의 주된 색들(체크무늬 투명 배경처럼 두 색이 번갈아도 둘 다 배경으로)
+  const bins = new Map<number, { n: number; r: number; g: number; b: number }>()
+  let cnt = 0
   const addEdge = (i: number) => {
     const p = i * 4
     if (src[p + 3] < OPAQUE_ALPHA) return
-    sr += src[p]; sg += src[p + 1]; sb += src[p + 2]; cnt++
+    const key = ((src[p] >> 4) << 8) | ((src[p + 1] >> 4) << 4) | (src[p + 2] >> 4)
+    const e = bins.get(key) ?? { n: 0, r: 0, g: 0, b: 0 }
+    e.n++; e.r += src[p]; e.g += src[p + 1]; e.b += src[p + 2]
+    bins.set(key, e)
+    cnt++
   }
   for (let x = 0; x < w; x++) { addEdge(x); if (h > 1) addEdge((h - 1) * w + x) }
   for (let y = 1; y < h - 1; y++) { addEdge(y * w); if (w > 1) addEdge(y * w + w - 1) }
@@ -61,40 +81,106 @@ export function removeBackground(img: RgbaImage, tolerance: number): { image: Rg
   let removed = 0
 
   // 가장자리 색이 없으면(테두리가 전부 투명) 투명 픽셀만 통로로 쓰고 지울 색은 없다.
-  const bgLab: Lab | null = cnt ? rgbToLab([sr / cnt, sg / cnt, sb / cnt]) : null
+  // 가장자리의 BG_SEED_SHARE 이상을 차지하는 색 묶음을 배경색으로, 없으면 전체 평균 하나
+  const bgLabs: Lab[] = []
+  if (cnt) {
+    const big = [...bins.values()].filter((e) => e.n >= BG_SEED_SHARE * cnt)
+    if (big.length) for (const e of big) bgLabs.push(rgbToLab([e.r / e.n, e.g / e.n, e.b / e.n]))
+    else {
+      let sr = 0, sg = 0, sb = 0
+      for (const e of bins.values()) { sr += e.r; sg += e.g; sb += e.b }
+      bgLabs.push(rgbToLab([sr / cnt, sg / cnt, sb / cnt]))
+    }
+  }
   const near = new Map<number, boolean>()
   const passable = (i: number): boolean => {
     const p = i * 4
     if (src[p + 3] < OPAQUE_ALPHA) return true
-    if (!bgLab) return false
+    if (!bgLabs.length) return false
     const key = (src[p] << 16) | (src[p + 1] << 8) | src[p + 2]
     let v = near.get(key)
     if (v === undefined) {
-      v = deltaE2000(bgLab, rgbToLab([src[p], src[p + 1], src[p + 2]])) <= tolerance
+      const lab = rgbToLab([src[p], src[p + 1], src[p + 2]])
+      v = bgLabs.some((b) => deltaE2000(b, lab) <= tolerance)
       near.set(key, v)
     }
     return v
   }
-  const push = (i: number) => {
-    if (visited[i]) return
-    visited[i] = 1
-    if (!passable(i)) return
-    stack[sp++] = i
+  // 장면 그림(가장자리에 주된 배경색이 셋 이상이거나 가장자리를 다 못 덮음)은 배경을 지우지 않는다:
+  // 풀밭·하늘처럼 여러 색 배경은 그림 속 비슷한 색까지 같이 지워진다
+  if (cnt) {
+    let seedN = 0, seedShare = 0
+    for (const e of bins.values()) if (e.n >= BG_SEED_SHARE * cnt) { seedN++; seedShare += e.n / cnt }
+    // 하늘+풀밭처럼 서로 다른 두 배경색도 장면 그림
+    const farPair = bgLabs.length === 2 && deltaE2000(bgLabs[0], bgLabs[1]) > BG_SEED_PAIR_DE
+    if (seedN > BG_MAX_SEEDS || seedShare < BG_MIN_COVER || farPair) return { image: { width: w, height: h, data: out }, removed: 0 }
   }
-  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x) }
-  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1) }
-
-  while (sp > 0) {
-    const i = stack[--sp]
-    const p = i * 4
-    if (out[p + 3] >= OPAQUE_ALPHA) removed++
-    out[p + 3] = 0
-    const x = i % w
-    if (x > 0) push(i - 1)
-    if (x < w - 1) push(i + 1)
-    if (i >= w) push(i - w)
-    if (i < n - w) push(i + w)
+  // 끊긴 윤곽선 틈으로 그림 속(흰 몸통 등)까지 새어 들어가지 않게, 배경색이 아닌 픽셀을 gap칸 넓혀 막고 채운 뒤
+  // 막힌 띠만큼(gap 걸음) 다시 넓혀 선 바로 바깥 배경까지 지운다
+  const gap = Math.min(BG_GAP_MAX, Math.max(1, Math.round(Math.min(w, h) * BG_GAP_FRAC)))
+  const pass = new Uint8Array(n)
+  for (let i = 0; i < n; i++) pass[i] = passable(i) ? 1 : 0
+  // 가로·세로로 나눠 넓히기(정사각형 팽창)
+  const blockH = new Uint8Array(n)
+  for (let y = 0; y < h; y++) {
+    let last = -1e9
+    for (let x = 0; x < w; x++) { if (!pass[y * w + x]) last = x; if (x - last <= gap) blockH[y * w + x] = 1 }
+    last = 1e9
+    for (let x = w - 1; x >= 0; x--) { if (!pass[y * w + x]) last = x; if (last - x <= gap) blockH[y * w + x] = 1 }
   }
+  const block = new Uint8Array(n)
+  for (let x = 0; x < w; x++) {
+    let last = -1e9
+    for (let y = 0; y < h; y++) { if (blockH[y * w + x]) last = y; if (y - last <= gap) block[y * w + x] = 1 }
+    last = 1e9
+    for (let y = h - 1; y >= 0; y--) { if (blockH[y * w + x]) last = y; if (last - y <= gap) block[y * w + x] = 1 }
+  }
+  const flood = (useBlock: boolean): Uint8Array => {
+    visited.fill(0)
+    sp = 0
+    const g = new Uint8Array(n)
+    const push = (i: number) => {
+      if (visited[i]) return
+      visited[i] = 1
+      if (!pass[i] || (useBlock && block[i])) return
+      stack[sp++] = i
+    }
+    for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x) }
+    for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1) }
+    while (sp > 0) {
+      const i = stack[--sp]
+      g[i] = 1
+      const x = i % w
+      if (x > 0) push(i - 1)
+      if (x < w - 1) push(i + 1)
+      if (i >= w) push(i - w)
+      if (i < n - w) push(i + w)
+    }
+    return g
+  }
+  const plain = flood(false)
+  const gone = flood(true)
+  // 막힌 띠 되살리기: 지운 곳에서 배경색 픽셀로 gap+1걸음까지만 넓힌다(가장자리에 붙은 띠는 처음부터 이어짐)
+  let front: number[] = []
+  for (let i = 0; i < n; i++) if (gone[i]) front.push(i)
+  // 가장자리 띠(막혀서 시작도 못 한 곳)도 시작점으로
+  const seedEdge = (i: number) => { if (pass[i] && !gone[i]) { gone[i] = 1; front.push(i) } }
+  for (let x = 0; x < w; x++) { seedEdge(x); seedEdge((h - 1) * w + x) }
+  for (let y = 0; y < h; y++) { seedEdge(y * w); seedEdge(y * w + w - 1) }
+  for (let step = 0; step <= gap && front.length; step++) {
+    const next: number[] = []
+    for (const i of front) {
+      const x = i % w
+      const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < n - w ? i + w : -1]
+      for (const j of nb) if (j >= 0 && pass[j] && !gone[j]) { gone[j] = 1; next.push(j) }
+    }
+    front = next
+  }
+  // 틈을 막아도 지워지는 양이 거의 같으면(새는 곳 없음) 막지 않은 결과를 쓴다
+  let np = 0, ng = 0
+  for (let i = 0; i < n; i++) { np += plain[i]; ng += gone[i] }
+  const use = np - ng > BG_LEAK_FRAC * n ? gone : plain
+  for (let i = 0; i < n; i++) if (use[i]) { if (out[i * 4 + 3] >= OPAQUE_ALPHA) removed++; out[i * 4 + 3] = 0 }
   return { image: { width: w, height: h, data: out }, removed }
 }
 
@@ -141,6 +227,37 @@ export function removeLightRim(img: RgbaImage, depth: number, minL = 85, maxC = 
 }
 
 /** 투명 여백을 잘라 내용이 있는 네모만 남긴다(칸을 그림에 다 쓰도록). 내용이 없으면 그대로. */
+/**
+ * 배경을 지운 뒤 남은 아주 작은 조각(넓이 minArea 픽셀 미만, 8방향 연결)을 지운다.
+ * 캡처 둥근 모서리 찌꺼기처럼 비즈 한 알도 안 되는 조각이 판 구석에 외톨이로 남는 것을 막는다.
+ */
+export function removeSpecks(img: RgbaImage, minArea: number): RgbaImage {
+  const { width: w, height: h, data } = img
+  const n = w * h
+  const seen = new Uint8Array(n)
+  const out = new Uint8ClampedArray(data)
+  const comp: number[] = []
+  for (let s0 = 0; s0 < n; s0++) {
+    if (seen[s0] || data[s0 * 4 + 3] < OPAQUE_ALPHA) continue
+    comp.length = 0
+    seen[s0] = 1
+    comp.push(s0)
+    for (let k = 0; k < comp.length; k++) {
+      const i = comp[k], x = i % w, y = (i - x) / w
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+        const j = ny * w + nx
+        if (seen[j] || data[j * 4 + 3] < OPAQUE_ALPHA) continue
+        seen[j] = 1
+        comp.push(j)
+      }
+    }
+    if (comp.length < minArea) for (const i of comp) out[i * 4 + 3] = 0
+  }
+  return { width: w, height: h, data: out }
+}
+
 export function trimTransparent(img: RgbaImage): RgbaImage {
   const { width: w, height: h, data } = img
   let x0 = w, y0 = h, x1 = -1, y1 = -1
@@ -613,7 +730,7 @@ export function downsampleLines(
  * 화면 캡처 가장자리의 얇은 테두리 선(1~3픽셀, 한 가지 색)을 잘라 낸다.
  * 바깥 줄이 거의 한 색이고 바로 안쪽 줄은 그 색이 아니면 테두리로 본다.
  */
-export function stripBorderLines(img: RgbaImage, maxLines = 3): RgbaImage {
+export function stripBorderLines(img: RgbaImage, maxLines = Math.max(3, Math.round(Math.min(img.width, img.height) * 0.04))): RgbaImage {
   const { width: w, height: h, data } = img
   let top = 0, bottom = h - 1, left = 0, right = w - 1
   const px = (x: number, y: number) => (y * w + x) * 4
@@ -622,30 +739,40 @@ export function stripBorderLines(img: RgbaImage, maxLines = 3): RgbaImage {
   // 한 줄(가로 y 또는 세로 x)이 기준 픽셀 ref와 같은 색인 비율
   const rowShare = (y: number, ref: number) => { let n = 0; for (let x = left; x <= right; x++) if (near(px(x, y), ref)) n++; return n / (right - left + 1) }
   const colShare = (x: number, ref: number) => { let n = 0; for (let y = top; y <= bottom; y++) if (near(px(x, y), ref)) n++; return n / (bottom - top + 1) }
-  for (let k = 0; k < maxLines && bottom - top > 4; k++) {
-    const ref = px((left + right) >> 1, top)
-    if (rowShare(top, ref) >= 0.9 && rowShare(top + 1, ref) < 0.5) top++
-    else break
+  // 바깥부터 같은 색으로 꽉 찬 줄이 maxLines줄 이하로 이어지고, 그 안쪽 줄은 다른 색이면 캡처 테두리로 보고 잘라 낸다
+  // (그 안쪽이 같은 색으로 계속되면 그림의 배경이라 그대로 둔다)
+  const strip = (outer: number, step: number, share: (i: number, ref: number) => number, ref: (i: number) => number) => {
+    const r = ref(outer)
+    let k = 0
+    while (k <= maxLines && share(outer + step * k, r) >= 0.9) k++
+    if (k === 0 || k > maxLines || share(outer + step * k, r) >= 0.5) return 0
+    return k
   }
-  for (let k = 0; k < maxLines && bottom - top > 4; k++) {
-    const ref = px((left + right) >> 1, bottom)
-    if (rowShare(bottom, ref) >= 0.9 && rowShare(bottom - 1, ref) < 0.5) bottom--
-    else break
-  }
-  for (let k = 0; k < maxLines && right - left > 4; k++) {
-    const ref = px(left, (top + bottom) >> 1)
-    if (colShare(left, ref) >= 0.9 && colShare(left + 1, ref) < 0.5) left++
-    else break
-  }
-  for (let k = 0; k < maxLines && right - left > 4; k++) {
-    const ref = px(right, (top + bottom) >> 1)
-    if (colShare(right, ref) >= 0.9 && colShare(right - 1, ref) < 0.5) right--
-    else break
-  }
+  top += strip(top, 1, rowShare, (y) => px((left + right) >> 1, y))
+  bottom -= strip(bottom, -1, rowShare, (y) => px((left + right) >> 1, y))
+  left += strip(left, 1, colShare, (x) => px(x, (top + bottom) >> 1))
+  right -= strip(right, -1, colShare, (x) => px(x, (top + bottom) >> 1))
   if (top === 0 && left === 0 && bottom === h - 1 && right === w - 1) return img
+  // 잘라 낸 테두리 색(둥근 모서리 찌꺼기를 지울 때 씀)
+  const frameAt = top > 0 ? px((left + right) >> 1, 0) : left > 0 ? px(0, (top + bottom) >> 1) : bottom < h - 1 ? px((left + right) >> 1, h - 1) : px(w - 1, (top + bottom) >> 1)
+  const fr = data[frameAt], fg = data[frameAt + 1], fb = data[frameAt + 2]
   const nw = right - left + 1, nh = bottom - top + 1
   const out = new Uint8ClampedArray(nw * nh * 4)
   for (let y = 0; y < nh; y++) out.set(data.subarray(px(left, y + top), px(left, y + top) + nw * 4), y * nw * 4)
+  // 캡처 창의 둥근 모서리: 네 귀퉁이에서 테두리 색으로 이어진 픽셀을(귀퉁이 상자 안에서만) 투명하게
+  const box = Math.min(nw, nh, 4 * maxLines)
+  const isFrame = (i: number) => Math.abs(out[i * 4] - fr) + Math.abs(out[i * 4 + 1] - fg) + Math.abs(out[i * 4 + 2] - fb) <= 30 && out[i * 4 + 3] >= OPAQUE_ALPHA
+  for (const [cx, cy, sx, sy] of [[0, 0, 1, 1], [nw - 1, 0, -1, 1], [0, nh - 1, 1, -1], [nw - 1, nh - 1, -1, -1]]) {
+    const st = [[cx, cy]]
+    while (st.length) {
+      const [x, y] = st.pop()!
+      if ((x - cx) * sx < 0 || (x - cx) * sx >= box || (y - cy) * sy < 0 || (y - cy) * sy >= box) continue
+      const i = y * nw + x
+      if (!isFrame(i)) continue
+      out[i * 4 + 3] = 0
+      st.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1])
+    }
+  }
   return { width: nw, height: nh, data: out }
 }
 
