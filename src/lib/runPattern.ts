@@ -7,13 +7,15 @@ import {
   EMPTY,
   buildPattern,
   downsample,
-  downsampleDominant,
   gridSize,
   removeBackground,
   removeLightRim,
   trimEmptyCells,
   centerOnBoard,
   normalizeDots,
+  downsampleLines,
+  pickDarkL,
+  stripBorderLines,
   BOARD_MARGIN,
   trimTransparent,
   type LoneCell,
@@ -60,10 +62,11 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
     full = toLabPalette(colors)
     labCache.set(colors, full)
   }
-  let src = img
+  // 화면 캡처 가장자리의 얇은 테두리 선은 그림이 아니다
+  let src = stripBorderLines(img)
   let removed = 0
   if (opts.removeBg) {
-    const r = removeBackground(img, opts.bgTolerance)
+    const r = removeBackground(src, opts.bgTolerance)
     src = r.image
     removed = r.removed
   }
@@ -75,9 +78,11 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   const long = fit > 0 ? Math.max(1, fit - 2 * BOARD_MARGIN) : opts.longSide
   // 꽉 채우기: 가로·세로 모두 안쪽 칸 수로(그림이 늘어난다)
   const [gc, gr] = fit > 0 && opts.fillBoard ? [long, long] : gridSize(src.width, src.height, long)
-  let sampled = opts.sampling === 'dominant' ? downsampleDominant(src, gc, gr) : downsample(src, gc, gr)
+  // 윤곽선 밝기 기준은 그림마다(검은 선 / 짙은 갈색 선)
+  const darkL = pickDarkL(src)
+  let sampled = opts.sampling === 'dominant' ? downsampleLines(src, gc, gr, darkL) : downsample(src, gc, gr)
   // 눈·점은 크기를 고르게(두 눈 짝짝이 방지)
-  if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr)
+  if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr, darkL)
   // 가장자리 빈 줄은 잘라 낸다(그림이 절반 미만인 가장자리 칸)
   const trimmed = trimEmptyCells(sampled, gc, gr)
   let cells = trimmed.cells

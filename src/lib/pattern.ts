@@ -344,6 +344,165 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
   return out
 }
 
+/**
+ * 윤곽선 밝기 기준을 그림에서 찾는다: 가장 어두운 쪽 픽셀(하위 darkPercentile)의 밝기 + darkMargin.
+ * 검은 선 그림은 darkLMin(짙은 회색 머리는 선이 아님), 짙은 갈색 선 그림은 그 갈색까지 선으로 본다.
+ */
+export function pickDarkL(img: RgbaImage): number {
+  const { width: w, height: h, data } = img
+  const hist = new Int32Array(101)
+  const cache = new Map<number, number>()
+  let n = 0
+  const step = Math.max(1, Math.floor((w * h) / 200000))
+  for (let i = 0; i < w * h; i += step) {
+    const p = i * 4
+    if (data[p + 3] < OPAQUE_ALPHA) continue
+    const key = ((data[p] >> 3) << 10) | ((data[p + 1] >> 3) << 5) | (data[p + 2] >> 3)
+    let l = cache.get(key)
+    if (l === undefined) { l = Math.round(rgbToLab([data[p], data[p + 1], data[p + 2]])[0]); cache.set(key, l) }
+    hist[Math.max(0, Math.min(100, l))]++
+    n++
+  }
+  if (!n) return PIXEL_DEFAULTS.darkL
+  let acc = 0, pl = 0
+  for (; pl <= 100; pl++) { acc += hist[pl]; if (acc >= n * PIXEL_DEFAULTS.darkPercentile) break }
+  return Math.max(PIXEL_DEFAULTS.darkL, Math.min(PIXEL_DEFAULTS.darkLMax, pl + PIXEL_DEFAULTS.darkMargin))
+}
+
+/**
+ * 선을 살리는 칸 색 정하기(기본).
+ * 1) 어두운 픽셀(윤곽선)의 '가운데 줄'(거리 변환의 능선)이 지나가는 칸은 선 색으로 칠한다 → 선이 끊기지 않고 1칸 굵기.
+ * 2) 칸의 thickShare 이상이 어두우면(넓은 검은 면) 어두운 색.
+ * 3) 나머지 칸은 선 픽셀을 뺀 색 중 가장 많은 색(칸 가운데에 가중치) → 선 옆 면 색이 선에 먹히지 않는다.
+ */
+export function downsampleLines(
+  img: RgbaImage,
+  cols: number,
+  rows: number,
+  darkL: number = PIXEL_DEFAULTS.darkL,
+  thickShare = PIXEL_DEFAULTS.lineThickShare,
+  innerFrac = PIXEL_DEFAULTS.lineInnerFrac,
+  rgFrac = PIXEL_DEFAULTS.lineRidgeFrac,
+): Int32Array {
+  const { width: w, height: h, data } = img
+  const n = w * h
+  const dark = new Uint8Array(n)
+  const cache = new Map<number, boolean>()
+  for (let i = 0; i < n; i++) {
+    const p = i * 4
+    if (data[p + 3] < OPAQUE_ALPHA) continue
+    const key = ((data[p] >> 3) << 10) | ((data[p + 1] >> 3) << 5) | (data[p + 2] >> 3)
+    let d = cache.get(key)
+    if (d === undefined) { d = rgbToLab([data[p], data[p + 1], data[p + 2]])[0] < darkL; cache.set(key, d) }
+    if (d) dark[i] = 1
+  }
+  const dist = new Float32Array(n)
+  for (let i = 0; i < n; i++) dist[i] = dark[i] ? 1e9 : 0
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!dist[i]) continue
+    let m = dist[i]
+    m = x > 0 ? Math.min(m, dist[i - 1] + 1) : Math.min(m, 1)
+    m = y > 0 ? Math.min(m, dist[i - w] + 1) : Math.min(m, 1)
+    if (x > 0 && y > 0) m = Math.min(m, dist[i - w - 1] + 1.4)
+    if (x < w - 1 && y > 0) m = Math.min(m, dist[i - w + 1] + 1.4)
+    dist[i] = m }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (!dist[i]) continue
+    let m = dist[i]
+    m = x < w - 1 ? Math.min(m, dist[i + 1] + 1) : Math.min(m, 1)
+    m = y < h - 1 ? Math.min(m, dist[i + w] + 1) : Math.min(m, 1)
+    if (x < w - 1 && y < h - 1) m = Math.min(m, dist[i + w + 1] + 1.4)
+    if (x > 0 && y < h - 1) m = Math.min(m, dist[i + w - 1] + 1.4)
+    dist[i] = m }
+  const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
+  const ridge = new Uint8Array(n)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, d = dist[i]
+    if (!dark[i] || d > PIXEL_DEFAULTS.lineMaxHalfWidth * cell) continue
+    let ok = true
+    for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue
+      const xx = x + dx, yy = y + dy
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue
+      if (dist[yy * w + xx] > d + 0.01) { ok = false; break }
+    }
+    if (ok) ridge[i] = 1
+  }
+  const out = new Int32Array(cols * rows).fill(EMPTY)
+  for (let r = 0; r < rows; r++) {
+    const y0 = Math.floor(r * ch), y1 = Math.max(y0 + 1, Math.floor((r + 1) * ch))
+    for (let c = 0; c < cols; c++) {
+      const x0 = Math.floor(c * cw), x1 = Math.max(x0 + 1, Math.floor((c + 1) * cw))
+      const ix0 = x0 + (x1 - x0) * (1 - innerFrac) / 2, ix1 = x1 - (x1 - x0) * (1 - innerFrac) / 2
+      const iy0 = y0 + (y1 - y0) * (1 - innerFrac) / 2, iy1 = y1 - (y1 - y0) * (1 - innerFrac) / 2
+      let tot = 0, op = 0, dk = 0, rg = 0
+      const hist = new Map<number, number>(), sum = new Map<number, number[]>(), dh = new Map<number, number[]>()
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const i = y * w + x, p = i * 4
+        tot++
+        if (data[p + 3] < OPAQUE_ALPHA) continue
+        op++
+        const key = ((data[p] >> 3) << 10) | ((data[p + 1] >> 3) << 5) | (data[p + 2] >> 3)
+        if (dark[i]) {
+          dk++
+          if (ridge[i]) rg++
+          const s = dh.get(key); if (s) { s[0] += data[p]; s[1] += data[p + 1]; s[2] += data[p + 2]; s[3]++ } else dh.set(key, [data[p], data[p + 1], data[p + 2], 1])
+          continue
+        }
+        const inner = x + 0.5 >= ix0 && x + 0.5 <= ix1 && y + 0.5 >= iy0 && y + 0.5 <= iy1
+        hist.set(key, (hist.get(key) ?? 0) + (inner ? 3 : 1))
+        const s = sum.get(key); if (s) { s[0] += data[p]; s[1] += data[p + 1]; s[2] += data[p + 2]; s[3]++ } else sum.set(key, [data[p], data[p + 1], data[p + 2], 1])
+      }
+      if (op * 2 < tot) continue
+      const isDark = dk > 0 && (dk >= thickShare * op || rg >= Math.max(1, rgFrac * cell) || hist.size === 0)
+      let pick: number[] | undefined
+      if (isDark) { let bn = -1; for (const s of dh.values()) if (s[3] > bn) { bn = s[3]; pick = s } }
+      else { let bk = -1, bn = -1; for (const [k, m] of hist) if (m > bn) { bn = m; bk = k }; pick = sum.get(bk) }
+      if (!pick) continue
+      out[r * cols + c] = (Math.round(pick[0] / pick[3]) << 16) | (Math.round(pick[1] / pick[3]) << 8) | Math.round(pick[2] / pick[3])
+    }
+  }
+  return out
+}
+
+/**
+ * 화면 캡처 가장자리의 얇은 테두리 선(1~3픽셀, 한 가지 색)을 잘라 낸다.
+ * 바깥 줄이 거의 한 색이고 바로 안쪽 줄은 그 색이 아니면 테두리로 본다.
+ */
+export function stripBorderLines(img: RgbaImage, maxLines = 3): RgbaImage {
+  const { width: w, height: h, data } = img
+  let top = 0, bottom = h - 1, left = 0, right = w - 1
+  const px = (x: number, y: number) => (y * w + x) * 4
+  const near = (a: number, b: number) =>
+    Math.abs(data[a] - data[b]) + Math.abs(data[a + 1] - data[b + 1]) + Math.abs(data[a + 2] - data[b + 2]) <= 30 && data[a + 3] >= OPAQUE_ALPHA && data[b + 3] >= OPAQUE_ALPHA
+  // 한 줄(가로 y 또는 세로 x)이 기준 픽셀 ref와 같은 색인 비율
+  const rowShare = (y: number, ref: number) => { let n = 0; for (let x = left; x <= right; x++) if (near(px(x, y), ref)) n++; return n / (right - left + 1) }
+  const colShare = (x: number, ref: number) => { let n = 0; for (let y = top; y <= bottom; y++) if (near(px(x, y), ref)) n++; return n / (bottom - top + 1) }
+  for (let k = 0; k < maxLines && bottom - top > 4; k++) {
+    const ref = px((left + right) >> 1, top)
+    if (rowShare(top, ref) >= 0.9 && rowShare(top + 1, ref) < 0.5) top++
+    else break
+  }
+  for (let k = 0; k < maxLines && bottom - top > 4; k++) {
+    const ref = px((left + right) >> 1, bottom)
+    if (rowShare(bottom, ref) >= 0.9 && rowShare(bottom - 1, ref) < 0.5) bottom--
+    else break
+  }
+  for (let k = 0; k < maxLines && right - left > 4; k++) {
+    const ref = px(left, (top + bottom) >> 1)
+    if (colShare(left, ref) >= 0.9 && colShare(left + 1, ref) < 0.5) left++
+    else break
+  }
+  for (let k = 0; k < maxLines && right - left > 4; k++) {
+    const ref = px(right, (top + bottom) >> 1)
+    if (colShare(right, ref) >= 0.9 && colShare(right - 1, ref) < 0.5) right--
+    else break
+  }
+  if (top === 0 && left === 0 && bottom === h - 1 && right === w - 1) return img
+  const nw = right - left + 1, nh = bottom - top + 1
+  const out = new Uint8ClampedArray(nw * nh * 4)
+  for (let y = 0; y < nh; y++) out.set(data.subarray(px(left, y + top), px(left, y + top) + nw * 4), y * nw * 4)
+  return { width: nw, height: nh, data: out }
+}
+
 /** 판 맞춤 여백(사방 빈칸 줄 수) */
 export const BOARD_MARGIN = 1
 
@@ -524,6 +683,20 @@ export const PIXEL_DEFAULTS = {
   outlineShare: 0.3,
   /** 윤곽선으로 볼 어두운 픽셀 기준(Lab 밝기). 짙은 회색 머리(L≈25)는 윤곽선이 아니라 면으로 본다 */
   darkL: 15,
+  /** 윤곽선 기준 찾기: 가장 어두운 이 비율 픽셀의 밝기를 선 색으로 본다 */
+  darkPercentile: 0.01,
+  /** 윤곽선 기준 찾기: 선 색 밝기에 이만큼 더한 데까지 선으로 본다(번진 가장자리 포함) */
+  darkMargin: 14,
+  /** 윤곽선 기준 상한 */
+  darkLMax: 40,
+  /** 선 살리기: 칸의 이 비율 이상이 어두우면 어두운 면으로 본다 */
+  lineThickShare: 0.5,
+  /** 선 살리기: 면 색은 칸 가운데 이 비율 영역에 가중치 */
+  lineInnerFrac: 0.6,
+  /** 선 살리기: 선 가운데 줄 픽셀이 칸 한 변의 이 배수 이상 지나가면 선 칸 */
+  lineRidgeFrac: 0.3,
+  /** 선 살리기: 반폭이 칸의 이 배수보다 두꺼우면 선이 아니라 면 */
+  lineMaxHalfWidth: 0.75,
   /** 칸 색은 칸 가운데 이 비율 영역에서 고른다 */
   innerFrac: 0.5,
   /** 이보다 가까운 색(ΔE00)끼리 합친다 */

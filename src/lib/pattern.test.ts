@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toLabPalette, type Rgb } from './color'
+import { rgbToLab, toLabPalette, type Rgb } from './color'
 import { palette } from './palette'
 import {
   EMPTY,
@@ -14,7 +14,11 @@ import {
   findLoneCells,
   gridSize,
   keepContrast,
+  PIXEL_DEFAULTS,
   normalizeDots,
+  downsampleLines,
+  pickDarkL,
+  stripBorderLines,
   matchCells,
   reduceColors,
   removeBackground,
@@ -331,5 +335,39 @@ describe('normalizeDots', () => {
     expect(black(0, 5)).toBe(4) // 왼쪽 눈 2×2
     expect(black(5, 10)).toBe(4) // 오른쪽 눈 2×2
     expect(out[3 * cols + 5]).not.toBe(0) // 작은 점은 지워짐
+  })
+})
+
+describe('선 살리기', () => {
+  function canvas(w: number, h: number, bg: number[]) {
+    const data = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < w * h; i++) data.set(bg, i * 4)
+    return { width: w, height: h, data }
+  }
+  it('pickDarkL: 검은 선 그림은 기본값, 짙은 갈색 선 그림은 그 갈색까지', () => {
+    const black = canvas(40, 40, [250, 240, 210, 255])
+    for (let x = 0; x < 40; x++) black.data.set([0, 0, 0, 255], (20 * 40 + x) * 4)
+    expect(pickDarkL(black)).toBe(PIXEL_DEFAULTS.darkL)
+    const brown = canvas(40, 40, [250, 240, 210, 255])
+    for (let x = 0; x < 40; x++) brown.data.set([60, 38, 27, 255], (20 * 40 + x) * 4)
+    expect(pickDarkL(brown)).toBeGreaterThan(rgbToLab([60, 38, 27])[0])
+  })
+  it('stripBorderLines: 캡처 맨 위의 1픽셀 선을 잘라 낸다', () => {
+    const img = canvas(30, 30, [255, 255, 255, 255])
+    for (let x = 0; x < 30; x++) img.data.set([34, 36, 42, 255], x * 4)
+    const out = stripBorderLines(img)
+    expect([out.width, out.height]).toEqual([30, 29])
+    expect(stripBorderLines(out)).toBe(out) // 더 자를 게 없으면 그대로
+  })
+  it('downsampleLines: 칸보다 가는 대각선도 끊기지 않고 1칸 굵기로', () => {
+    const n = 100, img = canvas(n, n, [250, 240, 210, 255])
+    for (let i = 0; i < n; i++) for (let t = -2; t <= 2; t++) { const x = i + t; if (x >= 0 && x < n) img.data.set([0, 0, 0, 255], (i * n + x) * 4) }
+    const cells = downsampleLines(img, 10, 10)
+    for (let r = 0; r < 10; r++) {
+      let dark = 0
+      for (let c = 0; c < 10; c++) if (cells[r * 10 + c] === 0) dark++
+      expect(dark).toBeGreaterThanOrEqual(1) // 줄마다 선이 있다(끊기지 않음)
+      expect(dark).toBeLessThanOrEqual(2) // 두껍게 번지지 않는다
+    }
   })
 })
