@@ -399,7 +399,7 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
   // 이어진 검은 덩어리 찾기(4방향)
   const label = new Int32Array(w * h).fill(-1)
   const stack: number[] = []
-  const dots: { x0: number; y0: number; x1: number; y1: number; area: number; sx: number; sy: number; sr: number; sg: number; sb: number; id: number; hole: number; hx: number; hy: number; hr: number; hg: number; hb: number; holes: number[]; erase?: boolean }[] = []
+  const dots: { x0: number; y0: number; x1: number; y1: number; area: number; sx: number; sy: number; sr: number; sg: number; sb: number; id: number; hole: number; hx: number; hy: number; hr: number; hg: number; hb: number; holes: number[]; erase?: boolean; lbl?: Int32Array }[] = []
   let id = 0
   const maxSide = PIXEL_DEFAULTS.dotMaxCells * cell
   const maxSideHole = PIXEL_DEFAULTS.dotMaxCellsHole * cell
@@ -481,24 +481,55 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
       if ((!big || clean) && area + hole >= 0.6 * bw * bh)
         dots.push({ x0, y0, x1, y1, area, sx, sy, sr, sg, sb, id, hole, hx, hy, hr: rr, hg: gg, hb: bb, holes: shine })
     }
-    // 볼 빗금: 분홍 볼 위의 짧고 가는 선(길이 칸 dotHatchCells개 이하, 굵기 반 칸 이하)은 지워 볼을 분홍으로 남긴다.
-    // 선이 칸을 다 차지해 볼이 검은 칸 몇 개로 보이는 것을 막는다(입처럼 살구색·흰 바탕 위 선은 그대로)
-    if (Math.max(bw, bh) <= PIXEL_DEFAULTS.dotHatchCells * cell && area <= 0.5 * cell * Math.hypot(bw, bh) && !dots.some((d) => d.id === id)) {
-      const pad = Math.max(1, Math.round(0.4 * cell))
-      // 둘레의 밝은 픽셀 중 분홍(밝고 붉은 기 a* ≥ dotHatchA, 노랑보다 빨강 쪽)의 비율
-      let n = 0, pink = 0
-      for (let y = Math.max(0, y0 - pad); y <= Math.min(h - 1, y1 + pad); y++)
-        for (let x = Math.max(0, x0 - pad); x <= Math.min(w - 1, x1 + pad); x++) {
-          const k = y * w + x
-          if (dark[k] || data[k * 4 + 3] < OPAQUE_ALPHA) continue
-          const lab = rgbToLab([data[k * 4], data[k * 4 + 1], data[k * 4 + 2]])
-          n++
-          if (lab[0] >= 60 && lab[1] >= PIXEL_DEFAULTS.dotHatchA && lab[1] >= lab[2]) pink++
-        }
-      if (n && pink >= PIXEL_DEFAULTS.dotHatchShare * n)
-        dots.push({ x0, y0, x1, y1, area, sx, sy, sr, sg, sb, id, hole: 0, hx: 0, hy: 0, hr: 0, hg: 0, hb: 0, holes: [], erase: true })
-    }
     id++
+  }
+  // 볼 빗금: 분홍 볼 위의 짧고 가는 선(길이 칸 dotHatchCells개 이하, 굵기 반 칸 이하)은 지워 볼을 분홍으로 남긴다.
+  // 선이 칸을 다 차지해 볼이 검은 칸 몇 개로 보이는 것을 막는다(입처럼 살구색·흰 바탕 위 선은 그대로).
+  // 큰 칸 수에서는 빗금의 번짐 픽셀도 칸 색이 되므로 번짐까지(dark 1·2) 한 덩어리로 본다
+  {
+    const lbl = new Int32Array(w * h).fill(-1)
+    const st: number[] = []
+    let hid = 0
+    const maxLen = Math.max(PIXEL_DEFAULTS.dotHatchCells * cell, PIXEL_DEFAULTS.dotHatchFrac * Math.max(w, h))
+    for (let s0 = 0; s0 < w * h; s0++) {
+      if (!dark[s0] || lbl[s0] >= 0) continue
+      let x0 = w, y0 = h, x1 = -1, y1 = -1, area = 0, sx = 0, sy = 0
+      const ids = new Set<number>()
+      lbl[s0] = hid
+      st.push(s0)
+      while (st.length) {
+        const i = st.pop()!
+        const x = i % w, y = (i - x) / w
+        area++; sx += x; sy += y
+        if (label[i] >= 0) ids.add(label[i])
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+        for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1])
+          if (j >= 0 && dark[j] && lbl[j] < 0) { lbl[j] = hid; st.push(j) }
+      }
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1
+      if (Math.max(bw, bh) <= maxLen && area <= 0.5 * Math.max(cell, 3) * Math.hypot(bw, bh) && ids.size + area > 0) {
+        const pad = Math.max(1, Math.round(0.4 * cell))
+        // 둘레의 밝은 픽셀 중 분홍(밝고 붉은 기 a* ≥ dotHatchA, 노랑보다 빨강 쪽)의 비율
+        let n = 0, pink = 0
+        for (let y = Math.max(0, y0 - pad); y <= Math.min(h - 1, y1 + pad); y++)
+          for (let x = Math.max(0, x0 - pad); x <= Math.min(w - 1, x1 + pad); x++) {
+            const k = y * w + x
+            if (dark[k] || data[k * 4 + 3] < OPAQUE_ALPHA) continue
+            const lab = rgbToLab([data[k * 4], data[k * 4 + 1], data[k * 4 + 2]])
+            n++
+            if (lab[0] >= 60 && lab[1] >= PIXEL_DEFAULTS.dotHatchA && lab[1] >= lab[2]) pink++
+          }
+        if (n && pink >= PIXEL_DEFAULTS.dotHatchShare * n) {
+          // 분홍 볼 위라면 점(눈)보다 빗금으로 본다
+          for (let k = dots.length - 1; k >= 0; k--) if (!dots[k].erase && ids.has(dots[k].id)) dots.splice(k, 1)
+          dots.push({ x0, y0, x1, y1, area, sx, sy, sr: 0, sg: 0, sb: 0, id: hid, hole: 0, hx: 0, hy: 0, hr: 0, hg: 0, hb: 0, holes: [], erase: true, lbl })
+        }
+      }
+      hid++
+    }
   }
   if (!dots.length) return cells
   const out = cells.slice()
@@ -529,7 +560,8 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
       for (let c = ca; c <= cb; c++) {
         if (inDot(r, c)) continue
         const i = r * cols + c
-        if (out[i] === EMPTY || rgbToLab(unpackRgb(out[i]))[0] >= darkL) continue
+        // 지우는 빗금은 가장자리 번짐 색 칸까지 되돌린다
+        if (out[i] === EMPTY || rgbToLab(unpackRgb(out[i]))[0] >= (d.erase ? darkL + PIXEL_DEFAULTS.dotEdgeL : darkL)) continue
         const y0 = Math.floor(r * ch), y1 = Math.floor((r + 1) * ch), x0 = Math.floor(c * cw), x1 = Math.floor((c + 1) * cw)
         const hist = new Map<number, number>()
         let op = 0, tot = 0
@@ -537,7 +569,7 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
           for (let x = x0; x < x1 && x < w; x++) {
             const k = y * w + x
             tot++
-            if (data[k * 4 + 3] < OPAQUE_ALPHA || label[k] === d.id) continue
+            if (data[k * 4 + 3] < OPAQUE_ALPHA || (d.lbl ?? label)[k] === d.id) continue
             op++
             if (dark[k] === 2) continue // 점 가장자리 번짐 색은 고르지 않는다
             const v = (data[k * 4] << 16) | (data[k * 4 + 1] << 8) | data[k * 4 + 2]
@@ -605,15 +637,8 @@ export function pickDarkL(img: RgbaImage): number {
  * 2) 칸의 thickShare 이상이 어두우면(넓은 검은 면) 어두운 색.
  * 3) 나머지 칸은 선 픽셀을 뺀 색 중 가장 많은 색(칸 가운데에 가중치) → 선 옆 면 색이 선에 먹히지 않는다.
  */
-export function downsampleLines(
-  img: RgbaImage,
-  cols: number,
-  rows: number,
-  darkL: number = PIXEL_DEFAULTS.darkL,
-  thickShare = PIXEL_DEFAULTS.lineThickShare,
-  innerFrac = PIXEL_DEFAULTS.lineInnerFrac,
-  rgFrac = PIXEL_DEFAULTS.lineRidgeFrac,
-): Int32Array {
+/** 어두운(선) 픽셀 표시와, 각 어두운 픽셀에서 가장 가까운 밝은 픽셀까지 거리(챔퍼 근사) */
+function darkDistance(img: RgbaImage, darkL: number): { dark: Uint8Array; dist: Float32Array } {
   const { width: w, height: h, data } = img
   const n = w * h
   const dark = new Uint8Array(n)
@@ -642,6 +667,47 @@ export function downsampleLines(
     if (x < w - 1 && y < h - 1) m = Math.min(m, dist[i + w + 1] + 1.4)
     if (x > 0 && y < h - 1) m = Math.min(m, dist[i + w - 1] + 1.4)
     dist[i] = m }
+  return { dark, dist }
+}
+
+/**
+ * 그림에 맞는 칸 수(긴 변): 윤곽선 굵기(선 가운데 줄에서 잰 굵기의 중앙값)가 비즈 한 칸이 되는 크기.
+ * 이보다 작으면 선이 칸보다 가늘어져 눈·입이 뭉개지고, 크면 선이 두 칸 이상 굵어진다.
+ * 선이 거의 없는 그림은 0(판단 못 함).
+ */
+export function suggestLongSide(img: RgbaImage, darkL: number = PIXEL_DEFAULTS.darkL, min = 29, max = 150): number {
+  const { width: w, height: h } = img
+  // 선 가장자리 번짐까지 선 굵기에 넣어 잰다
+  const { dark, dist } = darkDistance(img, darkL + PIXEL_DEFAULTS.strokeMeasureL)
+  const hist = new Int32Array(64)
+  let cnt = 0
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, d = dist[i]
+    if (!dark[i] || d > 31) continue
+    let ok = true
+    for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) if (dist[i + dy * w + dx] > d + 0.01) { ok = false; break }
+    if (!ok) continue
+    hist[Math.min(63, Math.round(2 * d))]++
+    cnt++
+  }
+  if (cnt < Math.max(w, h)) return 0
+  let acc = 0, med = 1
+  for (let k = 0; k < 64; k++) { acc += hist[k]; if (acc * 2 >= cnt) { med = Math.max(1, k); break } }
+  return Math.max(min, Math.min(max, Math.round(Math.max(w, h) / med)))
+}
+
+export function downsampleLines(
+  img: RgbaImage,
+  cols: number,
+  rows: number,
+  darkL: number = PIXEL_DEFAULTS.darkL,
+  thickShare = PIXEL_DEFAULTS.lineThickShare,
+  innerFrac = PIXEL_DEFAULTS.lineInnerFrac,
+  rgFrac = PIXEL_DEFAULTS.lineRidgeFrac,
+): Int32Array {
+  const { width: w, height: h, data } = img
+  const n = w * h
+  const { dark, dist } = darkDistance(img, darkL)
   const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
   const ridge = new Uint8Array(n)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -1049,6 +1115,8 @@ export const PIXEL_DEFAULTS = {
   lineMaxHalfWidth: 0.75,
   /** 선 색 맞추기: 대표 선 색과 이보다 가까운(ΔE00) 선 칸은 대표 선 색으로 */
   lineSnapDE: 15,
+  /** 그림에 맞는 크기를 잴 때 선으로 보는 밝기 폭(darkL 위로) */
+  strokeMeasureL: 15,
   /** 굵은 선 가늘게 할 때 어두운 픽셀이 이 비율 미만인 칸만 뺀다 */
   lineThinMaxDark: 0.35,
   /** 칸 색은 칸 가운데 이 비율 영역에서 고른다 */
@@ -1093,6 +1161,8 @@ export const PIXEL_DEFAULTS = {
   dotSameDiam: 0.2,
   /** 볼 빗금으로 볼 짧은 선의 최대 길이(칸 수) */
   dotHatchCells: 2.6,
+  /** 큰 칸 수로 뽑을 때도 볼 빗금으로 볼 길이(그림 긴 변 대비) */
+  dotHatchFrac: 0.05,
   /** 볼 빗금 주변이 이만큼 붉어야(Lab a*) 분홍 볼로 본다 */
   dotHatchA: 12,
   /** 볼 빗금 둘레에서 분홍 픽셀이 이 비율 이상이면 볼로 본다 */
