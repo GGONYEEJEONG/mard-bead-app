@@ -1171,7 +1171,7 @@ export const PIXEL_DEFAULTS = {
   /** 눈·점 고르게: 이 칸 수보다 큰 덩어리는 점으로 보지 않는다 */
   dotMaxCells: 3.5,
   /** 한 가지 색 반짝임이 든 눈은 이 칸 수까지 점으로 */
-  dotMaxCellsHole: 4.5,
+  dotMaxCellsHole: 6,
   /** 반짝임으로 볼 구멍 속 한 색 비율 */
   dotHoleUniform: 0.5,
   /** 반짝임 색과 같은 색으로 볼 거리(ΔE76) */

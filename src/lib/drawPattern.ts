@@ -23,7 +23,7 @@ export interface DrawOptions {
 
 /** 눈금 여백(칸 1.4개) */
 export function marginPx(cellPx: number): number {
-  return Math.round(cellPx * 1.4)
+  return Math.round(cellPx * 2.2)
 }
 
 export function patternCanvasSize(o: Pick<DrawOptions, 'cols' | 'rows' | 'cellPx'>): [number, number] {
@@ -157,13 +157,13 @@ export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offse
   ctx.strokeStyle = 'rgba(0,0,0,.75)'
   ctx.strokeRect(ox, oy, W, H)
 
-  // 눈금(1, 10, 20, …)
+  // 눈금(1, 5, 10, 15, …, 마지막 칸)
   ctx.fillStyle = '#57534e'
-  ctx.font = `600 ${Math.max(9, Math.round(s * 0.5))}px ui-sans-serif, system-ui, sans-serif`
+  ctx.font = `700 ${Math.max(10, Math.round(s * 0.85))}px ui-sans-serif, system-ui, sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   // 1판 도안은 판 테두리 안쪽을 1번으로 센다(실제 판의 실선 칸과 같게)
-  const ticks = (n: number) => [1, ...Array.from({ length: Math.floor(n / 10) }, (_, i) => (i + 1) * 10)].filter((v) => v <= n)
+  const ticks = patternTicks
   for (const c of ticks(cols - 2 * inset)) {
     const x = ox + (c + inset - 0.5) * s
     ctx.fillText(String(c), x, oy - m / 2)
@@ -196,4 +196,16 @@ export function drawCodes(ctx: CanvasRenderingContext2D, o: DrawOptions, offsetX
       ctx.fillText(colors[v].code, ox + c * s + s / 2, oy + r * s + s / 2 + 0.5)
     }
   ctx.restore()
+}
+
+/** 눈금 숫자: 1, 5, 10, 15, …(5칸마다)와 마지막 칸 번호. 마지막 번호가 바로 앞 숫자와 3칸 안이면 앞 숫자를 뺀다(글자 겹침 방지). */
+export function patternTicks(n: number): number[] {
+  if (n < 1) return []
+  const t = [1]
+  for (let v = 5; v <= n; v += 5) t.push(v)
+  if (t[t.length - 1] !== n) {
+    if (n - t[t.length - 1] < 3 && t.length > 1) t.pop()
+    t.push(n)
+  }
+  return t
 }
