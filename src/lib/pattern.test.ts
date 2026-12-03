@@ -336,6 +336,38 @@ describe('normalizeDots', () => {
     expect(black(5, 10)).toBe(4) // 오른쪽 눈 2×2
     expect(out[3 * cols + 5]).not.toBe(0) // 작은 점은 지워짐
   })
+  it('흰 반짝임이 든 큰 눈 두 개는 크기가 조금 달라도 같은 모양(귀퉁이 뺀 4×4 + 반짝임)이 된다', () => {
+    const w = 120, h = 60, data = new Uint8ClampedArray(w * h * 4).fill(240)
+    const eye = (cx: number, cy: number, r: number) => {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const d2 = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2
+        if (d2 > r * r) continue
+        const hl = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy + r / 3) ** 2 <= (r / 3) ** 2
+        data.set(hl ? [255, 255, 255, 255] : [20, 20, 20, 255], (y * w + x) * 4)
+      }
+    }
+    eye(30, 30, 20) // 지름 40 = 4칸
+    eye(88, 32, 18.5) // 조금 작은 눈
+    const img = { width: w, height: h, data }
+    const cols = 12, rows = 6
+    const out = normalizeDots(img, downsampleDominant(img, cols, rows), cols, rows, 30)
+    const shape = (c0: number, c1: number) => {
+      const lines: string[] = []
+      for (let r = 0; r < rows; r++) {
+        let line = ''
+        for (let c = c0; c < c1; c++) {
+          const v = out[r * cols + c]
+          line += v === 0x141414 ? 'B' : v === 0xffffff ? 'W' : '-'
+        }
+        lines.push(line)
+      }
+      return lines.join('/').replace(/^[-/]+|[-/]+$/g, '')
+    }
+    const left = shape(0, 6), right = shape(6, 12)
+    expect(left.replace(/-/g, '')).toBe(right.replace(/-/g, ''))
+    expect((left.match(/B/g) ?? []).length + (left.match(/W/g) ?? []).length).toBe(12) // 16칸 - 귀퉁이 4
+    expect(left).toContain('W')
+  })
 })
 
 describe('선 살리기', () => {
