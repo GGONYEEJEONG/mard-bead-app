@@ -35,13 +35,15 @@ export function summarize(
   owned: ReadonlySet<string>,
   boardCells: number = SETTINGS.boardCells,
   limit = 6,
+  /** 1판 도안의 판 테두리 칸 수: 손볼 곳 위치를 도안 눈금처럼 테두리 안쪽부터 센다 */
+  inset = 0,
 ): PatternSummary {
   const used: UsedColor[] = []
   p.counts.forEach((n, i) => {
     if (n > 0) used.push({ index: i, code: colors[i].code, count: n, owned: owned.has(colors[i].code), overSet: n > SETTINGS.beadsPerColor })
   })
   used.sort((a, b) => b.count - a.count || a.index - b.index)
-  const fixes = p.lone.slice(0, limit).map((l) => `${l.row + 1}행 ${l.col + 1}열 ${colors[l.color].code}`)
+  const fixes = p.lone.slice(0, limit).map((l) => `${l.row + 1 - inset}행 ${l.col + 1 - inset}열 ${colors[l.color].code}`)
   return {
     cols,
     rows,

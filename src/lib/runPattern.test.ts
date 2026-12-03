@@ -46,6 +46,13 @@ describe('runPattern', () => {
     expect(fill.recommended.cells[0]).toBe(EMPTY)
     expect(fill.recommended.cells[11]).not.toBe(EMPTY)
   })
+  it('1판 도안의 손볼 곳은 판 테두리 안쪽부터 센다', () => {
+    const counts = new Int32Array(palette.colors.length)
+    counts[0] = 1
+    const p = { cells: new Int16Array(52 * 52), counts, total: 1, cleaned: 0, lone: [{ row: 1, col: 10, color: 0 }] }
+    expect(summarize(p, 52, 52, palette.colors, new Set()).fixes[0]).toMatch(/^2행 11열/)
+    expect(summarize(p, 52, 52, palette.colors, new Set(), 52, 6, 1).fixes[0]).toMatch(/^1행 10열/)
+  })
   it('내 색·추천 색 두 도안을 만들고, 보유 색이 없으면 내 색 도안은 null', () => {
     const r = runPattern(sample(), opts, palette.colors, new Set())
     expect(r.cols).toBe(4)

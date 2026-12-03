@@ -32,6 +32,8 @@ interface Made {
   result: RunResult
   owned: Set<string>
   boardCells: number
+  /** 1판 도안이면 판 테두리 칸 수, 아니면 0 */
+  inset: number
   originalUrl: string
 }
 
@@ -146,7 +148,7 @@ export function PatternMaker({ active }: { active: boolean }) {
       const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'))
       setMade((prev) => {
         if (prev) URL.revokeObjectURL(prev.originalUrl)
-        return { result, owned: ownedNow, boardCells, originalUrl: blob ? URL.createObjectURL(blob) : '' }
+        return { result, owned: ownedNow, boardCells, inset: sizeKey === 'board' ? BOARD_MARGIN : 0, originalUrl: blob ? URL.createObjectURL(blob) : '' }
       })
       setWhich(result.mine ? 'mine' : 'recommended')
       setShowOriginal(false)
@@ -161,7 +163,7 @@ export function PatternMaker({ active }: { active: boolean }) {
 
   const view = made ? (which === 'mine' && made.result.mine ? made.result.mine : made.result.recommended) : null
   const summary = useMemo(
-    () => (made && view ? summarize(view, made.result.cols, made.result.rows, palette.colors, made.owned, made.boardCells) : null),
+    () => (made && view ? summarize(view, made.result.cols, made.result.rows, palette.colors, made.owned, made.boardCells, 6, made.inset) : null),
     [made, view],
   )
   const missingFn = useMemo(() => {
@@ -183,6 +185,7 @@ export function PatternMaker({ active }: { active: boolean }) {
         cells: view.cells,
         colors: palette.colors,
         boardCells: made.boardCells,
+        inset: made.inset,
         missing: missingFn,
         summary,
       })
@@ -404,6 +407,7 @@ export function PatternMaker({ active }: { active: boolean }) {
             cells={view.cells}
             colors={palette.colors}
             boardCells={made.boardCells}
+            inset={made.inset}
             missing={missingFn}
             original={made.originalUrl}
             showOriginal={showOriginal}

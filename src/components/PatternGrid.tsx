@@ -7,6 +7,7 @@ interface Props {
   cells: Int16Array
   colors: readonly DrawColor[]
   boardCells: number
+  inset?: number
   missing?: (i: number) => boolean
   /** 원본 비교용 사진(있으면 '원본' 상태일 때 같은 자리에 보여 줌) */
   original?: string
@@ -24,7 +25,7 @@ const MAX_SCALE_FACTOR = 12
 const CODE_MIN_PX = 16
 
 /** 도안 격자: 두 손가락 확대·한 손가락 이동, 마우스 휠 확대. 확대하면 칸의 색번호가 읽힌다. */
-export function PatternGrid({ cols, rows, cells, colors, boardCells, missing, original, showOriginal }: Props) {
+export function PatternGrid({ cols, rows, cells, colors, boardCells, inset = 0, missing, original, showOriginal }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const codesRef = useRef<HTMLCanvasElement>(null)
@@ -43,7 +44,7 @@ export function PatternGrid({ cols, rows, cells, colors, boardCells, missing, or
     const ctx = cv.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, cw, ch)
-    drawPattern(ctx, { cols, rows, cells, colors, cellPx, boardCells, missing, showCodes: false })
+    drawPattern(ctx, { cols, rows, cells, colors, cellPx, boardCells, inset, missing, showCodes: false })
     const cc = codesRef.current
     const cctx = cc?.getContext('2d')
     if (cc && cctx) {
@@ -52,7 +53,7 @@ export function PatternGrid({ cols, rows, cells, colors, boardCells, missing, or
       cctx.clearRect(0, 0, cw, ch)
       drawCodes(cctx, { cols, rows, cells, colors, cellPx, boardCells, showCodes: true })
     }
-  }, [cols, rows, cells, colors, cellPx, boardCells, missing, cw, ch])
+  }, [cols, rows, cells, colors, cellPx, boardCells, inset, missing, cw, ch])
 
   const fit = useCallback(() => {
     const wrap = wrapRef.current

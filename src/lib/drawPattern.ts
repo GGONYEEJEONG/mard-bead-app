@@ -1,4 +1,4 @@
-/** 도안 격자 그리기(화면·PNG 저장 공용). 10칸마다 굵은 선, 판 경계 점선, 칸에 색번호, 가장자리에 10칸 눈금. */
+/** 도안 격자 그리기(화면·PNG 저장 공용). 10칸마다 굵은 선(1판 도안은 판 테두리 안쪽부터), 판 경계 점선, 칸에 색번호, 가장자리에 10칸 눈금. */
 import { EMPTY } from './pattern'
 
 export interface DrawColor {
@@ -17,6 +17,8 @@ export interface DrawOptions {
   /** 전체 팔레트 위치 → 표시할 '없는 색'(빨간 표시) 여부 */
   missing?: (colorIndex: number) => boolean
   showCodes: boolean
+  /** 판 테두리 칸 수(1판 도안). 0보다 크면 실제 판처럼 바깥 줄을 회색으로 칠하고, 굵은 선·눈금을 그 안쪽부터 센다 */
+  inset?: number
 }
 
 /** 눈금 여백(칸 1.4개) */
@@ -50,10 +52,18 @@ export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offse
   const W = cols * s
   const H = rows * s
 
+  const inset = o.inset ?? 0
   ctx.save()
-  // 빈칸 바탕
-  ctx.fillStyle = '#ffffff'
-  ctx.fillRect(ox, oy, W, H)
+  // 빈칸 바탕(판 테두리 줄은 옅은 회색)
+  if (inset > 0) {
+    ctx.fillStyle = '#efebe5'
+    ctx.fillRect(ox, oy, W, H)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(ox + inset * s, oy + inset * s, W - 2 * inset * s, H - 2 * inset * s)
+  } else {
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(ox, oy, W, H)
+  }
   ctx.fillStyle = '#e9e4dc'
   const dot = Math.max(1, s * 0.12)
   for (let r = 0; r < rows; r++)
@@ -94,20 +104,44 @@ export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offse
 
   if (o.showCodes) drawCodes(ctx, o, offsetX, offsetY)
 
+  // 굵은 선 자리: 판 테두리 안쪽부터 10칸마다(실제 판의 실선), 5칸마다 점선
+  const iw = cols - 2 * inset, ih = rows - 2 * inset
+  const isMajor = (i: number, n: number) => i >= inset && i <= n - inset && (i - inset) % 10 === 0
+  const isHalf = (i: number, n: number) => inset > 0 && i > inset && i < n - inset && (i - inset) % 10 === 5
+
   // 칸 선
   ctx.lineWidth = 1
   ctx.strokeStyle = 'rgba(0,0,0,.14)'
   ctx.beginPath()
-  for (let c = 1; c < cols; c++) if (c % 10) { ctx.moveTo(ox + c * s + 0.5, oy); ctx.lineTo(ox + c * s + 0.5, oy + H) }
-  for (let r = 1; r < rows; r++) if (r % 10) { ctx.moveTo(ox, oy + r * s + 0.5); ctx.lineTo(ox + W, oy + r * s + 0.5) }
+  for (let c = 1; c < cols; c++) if (!isMajor(c, cols) && !isHalf(c, cols)) { ctx.moveTo(ox + c * s + 0.5, oy); ctx.lineTo(ox + c * s + 0.5, oy + H) }
+  for (let r = 1; r < rows; r++) if (!isMajor(r, rows) && !isHalf(r, rows)) { ctx.moveTo(ox, oy + r * s + 0.5); ctx.lineTo(ox + W, oy + r * s + 0.5) }
   ctx.stroke()
+
+  // 5칸 점선(1판 도안만: 판의 점선과 같은 자리)
+  if (inset > 0) {
+    ctx.lineWidth = Math.max(1, s * 0.05)
+    ctx.strokeStyle = 'rgba(0,0,0,.45)'
+    ctx.setLineDash([Math.max(2, s * 0.2), Math.max(2, s * 0.2)])
+    ctx.beginPath()
+    for (let c = 1; c < cols; c++) if (isHalf(c, cols)) { ctx.moveTo(ox + c * s, oy + inset * s); ctx.lineTo(ox + c * s, oy + H - inset * s) }
+    for (let r = 1; r < rows; r++) if (isHalf(r, rows)) { ctx.moveTo(ox + inset * s, oy + r * s); ctx.lineTo(ox + W - inset * s, oy + r * s) }
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
 
   // 10칸 굵은 선
   ctx.lineWidth = Math.max(1.5, s * 0.08)
   ctx.strokeStyle = 'rgba(0,0,0,.6)'
   ctx.beginPath()
-  for (let c = 10; c < cols; c += 10) { ctx.moveTo(ox + c * s, oy); ctx.lineTo(ox + c * s, oy + H) }
-  for (let r = 10; r < rows; r += 10) { ctx.moveTo(ox, oy + r * s); ctx.lineTo(ox + W, oy + r * s) }
+  if (inset > 0) {
+    for (let c = inset; c <= cols - inset; c++) if (isMajor(c, cols)) { ctx.moveTo(ox + c * s, oy + inset * s); ctx.lineTo(ox + c * s, oy + H - inset * s) }
+    for (let r = inset; r <= rows - inset; r++) if (isMajor(r, rows)) { ctx.moveTo(ox + inset * s, oy + r * s); ctx.lineTo(ox + W - inset * s, oy + r * s) }
+    // 안쪽 칸 수가 10의 배수가 아니어도 안쪽 테두리는 닫는다
+    ctx.rect(ox + inset * s, oy + inset * s, iw * s, ih * s)
+  } else {
+    for (let c = 10; c < cols; c += 10) { ctx.moveTo(ox + c * s, oy); ctx.lineTo(ox + c * s, oy + H) }
+    for (let r = 10; r < rows; r += 10) { ctx.moveTo(ox, oy + r * s); ctx.lineTo(ox + W, oy + r * s) }
+  }
   ctx.stroke()
 
   // 판 경계 점선
@@ -132,14 +166,15 @@ export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offse
   ctx.font = `600 ${Math.max(9, Math.round(s * 0.5))}px ui-sans-serif, system-ui, sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
+  // 1판 도안은 판 테두리 안쪽을 1번으로 센다(실제 판의 실선 칸과 같게)
   const ticks = (n: number) => [1, ...Array.from({ length: Math.floor(n / 10) }, (_, i) => (i + 1) * 10)].filter((v) => v <= n)
-  for (const c of ticks(cols)) {
-    const x = ox + (c - 0.5) * s
+  for (const c of ticks(cols - 2 * inset)) {
+    const x = ox + (c + inset - 0.5) * s
     ctx.fillText(String(c), x, oy - m / 2)
     ctx.fillText(String(c), x, oy + H + m / 2)
   }
-  for (const r of ticks(rows)) {
-    const y = oy + (r - 0.5) * s
+  for (const r of ticks(rows - 2 * inset)) {
+    const y = oy + (r + inset - 0.5) * s
     ctx.fillText(String(r), ox - m / 2, y)
     ctx.fillText(String(r), ox + W + m / 2, y)
   }
