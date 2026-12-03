@@ -104,10 +104,10 @@ export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offse
 
   if (o.showCodes) drawCodes(ctx, o, offsetX, offsetY)
 
-  // 굵은 선 자리: 판 테두리 안쪽부터 10칸마다(실제 판의 실선), 5칸마다 점선
+  // 굵은 선 자리: 판 테두리 안쪽부터 5칸마다 굵은 실선, 10칸마다 더 굵은 실선
   const iw = cols - 2 * inset, ih = rows - 2 * inset
   const isMajor = (i: number, n: number) => i >= inset && i <= n - inset && (i - inset) % 10 === 0
-  const isHalf = (i: number, n: number) => inset > 0 && i > inset && i < n - inset && (i - inset) % 10 === 5
+  const isHalf = (i: number, n: number) => i > inset && i < n - inset && (i - inset) % 10 === 5
 
   // 칸 선
   ctx.lineWidth = 1
@@ -117,21 +117,17 @@ export function drawPattern(ctx: CanvasRenderingContext2D, o: DrawOptions, offse
   for (let r = 1; r < rows; r++) if (!isMajor(r, rows) && !isHalf(r, rows)) { ctx.moveTo(ox, oy + r * s + 0.5); ctx.lineTo(ox + W, oy + r * s + 0.5) }
   ctx.stroke()
 
-  // 5칸 점선(1판 도안만: 판의 점선과 같은 자리)
-  if (inset > 0) {
-    ctx.lineWidth = Math.max(1, s * 0.05)
-    ctx.strokeStyle = 'rgba(0,0,0,.45)'
-    ctx.setLineDash([Math.max(2, s * 0.2), Math.max(2, s * 0.2)])
-    ctx.beginPath()
-    for (let c = 1; c < cols; c++) if (isHalf(c, cols)) { ctx.moveTo(ox + c * s, oy + inset * s); ctx.lineTo(ox + c * s, oy + H - inset * s) }
-    for (let r = 1; r < rows; r++) if (isHalf(r, rows)) { ctx.moveTo(ox + inset * s, oy + r * s); ctx.lineTo(ox + W - inset * s, oy + r * s) }
-    ctx.stroke()
-    ctx.setLineDash([])
-  }
-
-  // 10칸 굵은 선
+  // 5칸 굵은 실선
   ctx.lineWidth = Math.max(1.5, s * 0.08)
-  ctx.strokeStyle = 'rgba(0,0,0,.6)'
+  ctx.strokeStyle = 'rgba(0,0,0,.5)'
+  ctx.beginPath()
+  for (let c = 1; c < cols; c++) if (isHalf(c, cols)) { ctx.moveTo(ox + c * s, oy + inset * s); ctx.lineTo(ox + c * s, oy + H - inset * s) }
+  for (let r = 1; r < rows; r++) if (isHalf(r, rows)) { ctx.moveTo(ox + inset * s, oy + r * s); ctx.lineTo(ox + W - inset * s, oy + r * s) }
+  ctx.stroke()
+
+  // 10칸 더 굵은 선
+  ctx.lineWidth = Math.max(2.5, s * 0.14)
+  ctx.strokeStyle = 'rgba(0,0,0,.75)'
   ctx.beginPath()
   if (inset > 0) {
     for (let c = inset; c <= cols - inset; c++) if (isMajor(c, cols)) { ctx.moveTo(ox + c * s, oy + inset * s); ctx.lineTo(ox + c * s, oy + H - inset * s) }
