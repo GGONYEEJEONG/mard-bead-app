@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { toLabPalette, type Rgb } from './color'
+import { palette } from './palette'
 import {
   EMPTY,
   boardsNeeded,
@@ -12,6 +13,8 @@ import {
   smoothMajority,
   findLoneCells,
   gridSize,
+  keepContrast,
+  normalizeDots,
   matchCells,
   reduceColors,
   removeBackground,
@@ -275,5 +278,58 @@ describe('판 맞춤', () => {
   it('판 가운데에 놓는다', () => {
     const out = centerOnBoard(Int32Array.from([1, 2]), 2, 1, 4, 3)
     expect([...out]).toEqual([E, E, E, E, E, 1, 2, E, E, E, E, E])
+  })
+})
+
+describe('keepContrast', () => {
+  const full = toLabPalette(palette.colors)
+  const code = (i: number) => palette.colors[i].code
+  it('검정 윤곽선과 짙은 회색 머리가 거의 같은 비즈로 가지 않게 한다', () => {
+    const black = 0x000000, hair = 0x3b3b3b, skin = 0xfff4f2
+    const cells = new Int32Array([...Array(40).fill(black), ...Array(40).fill(hair), ...Array(40).fill(skin)])
+    const before = matchCells(cells, full)
+    const after = keepContrast(cells, before, full)
+    expect(code(before[0])).toBe('H7')
+    expect(code(before[40])).toBe('H6') // 가장 가까운 색
+    expect(code(after[40])).toBe('H5') // 거의 같은 거리의 더 밝은 회색으로
+    expect(code(after[0])).toBe('H7')
+    expect(after[80]).toBe(before[80]) // 피부는 그대로
+  })
+  it('검정 선과 거의 검정인 옷처럼 원래 다른 큰 색은 같은 비즈로 합치지 않는다', () => {
+    const cells = new Int32Array([...Array(50).fill(0x000000), ...Array(40).fill(0x141414), ...Array(40).fill(0xfff4f2)])
+    const before = matchCells(cells, full)
+    expect(before[50]).toBe(before[0]) // 가장 가까운 색만 쓰면 둘 다 H7
+    const after = keepContrast(cells, before, full)
+    expect(code(after[0])).toBe('H7') // 많은 쪽은 그대로
+    expect(code(after[50])).toBe('H6') // 적은 쪽은 구별되는 짙은 회색으로
+    expect(after[90]).toBe(before[90])
+  })
+  it('바꿀 필요가 없으면 그대로 돌려준다', () => {
+    const cells = new Int32Array([...Array(10).fill(0x000000), ...Array(10).fill(0xffffff)])
+    const idx = matchCells(cells, full)
+    expect(keepContrast(cells, idx, full)).toBe(idx)
+  })
+})
+
+describe('normalizeDots', () => {
+  /** 흰 바탕에 검은 원 두 개: 격자에 걸친 위치가 다르다 */
+  function twoEyes() {
+    const w = 100, h = 40, data = new Uint8ClampedArray(w * h * 4).fill(255)
+    const circle = (cx: number, cy: number, r: number) => {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) data.set([0, 0, 0, 255], (y * w + x) * 4)
+    }
+    circle(25, 20, 10) // 칸 경계(20, 30)에 걸침
+    circle(75, 15, 10) // 칸 가운데(70~80)
+    circle(50, 32, 2) // 아주 작은 점
+    return { width: w, height: h, data }
+  }
+  it('같은 크기의 점은 위치와 상관없이 같은 크기의 칸 덩어리가 되고, 아주 작은 점은 지운다', () => {
+    const img = twoEyes()
+    const cols = 10, rows = 4
+    const out = normalizeDots(img, downsampleDominant(img, cols, rows), cols, rows)
+    const black = (c0: number, c1: number) => { let n = 0; for (let r = 0; r < rows; r++) for (let c = c0; c < c1; c++) if (out[r * cols + c] === 0) n++; return n }
+    expect(black(0, 5)).toBe(4) // 왼쪽 눈 2×2
+    expect(black(5, 10)).toBe(4) // 오른쪽 눈 2×2
+    expect(out[3 * cols + 5]).not.toBe(0) // 작은 점은 지워짐
   })
 })

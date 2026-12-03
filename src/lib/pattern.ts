@@ -257,6 +257,93 @@ export function downsampleDominant(
   return cells
 }
 
+/**
+ * 눈·점 고르게: 원본에서 따로 떨어진 동그란 검은 점(눈, 점)은 칸 격자에 걸친 위치에 따라 1칸이 되기도 하고
+ * 2×2가 되기도 해 두 눈이 짝짝이가 된다. 점마다 지름에 맞는 정사각형(s×s칸)을 점 가운데에 다시 그리고,
+ * 점이 걸쳐 칠했던 나머지 칸은 점을 뺀 색으로 되돌린다.
+ */
+export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number = PIXEL_DEFAULTS.darkL): Int32Array {
+  const { width: w, height: h, data } = img
+  const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
+  const dark = new Uint8Array(w * h)
+  const darkCache = new Map<number, boolean>()
+  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+    if (data[p + 3] < OPAQUE_ALPHA) continue
+    const key = ((data[p] >> 3) << 10) | ((data[p + 1] >> 3) << 5) | (data[p + 2] >> 3)
+    let d = darkCache.get(key)
+    if (d === undefined) { d = rgbToLab([data[p], data[p + 1], data[p + 2]])[0] < darkL; darkCache.set(key, d) }
+    if (d) dark[i] = 1
+  }
+  // 이어진 검은 덩어리 찾기(4방향)
+  const label = new Int32Array(w * h).fill(-1)
+  const stack: number[] = []
+  const dots: { x0: number; y0: number; x1: number; y1: number; area: number; sx: number; sy: number; sr: number; sg: number; sb: number; id: number }[] = []
+  let id = 0
+  const maxSide = PIXEL_DEFAULTS.dotMaxCells * cell
+  for (let start = 0; start < w * h; start++) {
+    if (!dark[start] || label[start] >= 0) continue
+    let x0 = w, y0 = h, x1 = -1, y1 = -1, area = 0, sx = 0, sy = 0, sr = 0, sg = 0, sb = 0
+    label[start] = id
+    stack.push(start)
+    while (stack.length) {
+      const i = stack.pop()!
+      const x = i % w, y = (i - x) / w
+      area++; sx += x; sy += y; sr += data[i * 4]; sg += data[i * 4 + 1]; sb += data[i * 4 + 2]
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+      if (x > 0 && dark[i - 1] && label[i - 1] < 0) { label[i - 1] = id; stack.push(i - 1) }
+      if (x < w - 1 && dark[i + 1] && label[i + 1] < 0) { label[i + 1] = id; stack.push(i + 1) }
+      if (y > 0 && dark[i - w] && label[i - w] < 0) { label[i - w] = id; stack.push(i - w) }
+      if (y < h - 1 && dark[i + w] && label[i + w] < 0) { label[i + w] = id; stack.push(i + w) }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1
+    // 동그란 점: 칸 0.6~dotMaxCells개 크기, 가로세로 비슷, 상자를 많이 채움(원은 약 0.79)
+    if (bw <= maxSide && bh <= maxSide && Math.max(bw, bh) >= 0.4 * cell && Math.max(bw, bh) <= 1.6 * Math.min(bw, bh) && area >= 0.6 * bw * bh)
+      dots.push({ x0, y0, x1, y1, area, sx, sy, sr, sg, sb, id })
+    id++
+  }
+  if (!dots.length) return cells
+  const out = cells.slice()
+  for (const d of dots) {
+    const diam = Math.sqrt((4 * d.area) / Math.PI)
+    // 칸의 dotMinCells배보다 작은 점(예: 눈 옆 작은 점)은 지운다: 1칸으로 키우면 눈과 붙어 짝짝이로 보인다
+    const s = diam < PIXEL_DEFAULTS.dotMinCells * cell ? 0 : Math.max(1, Math.round(diam / cell))
+    const cx = d.sx / d.area / cw, cy = d.sy / d.area / ch
+    const c0 = s ? Math.min(cols - s, Math.max(0, Math.round(cx - s / 2))) : -1
+    const r0 = s ? Math.min(rows - s, Math.max(0, Math.round(cy - s / 2))) : -1
+    const color = (Math.round(d.sr / d.area) << 16) | (Math.round(d.sg / d.area) << 8) | Math.round(d.sb / d.area)
+    // 점이 걸친 칸 중 새 정사각형 밖은 점을 뺀 나머지 픽셀의 최다 색으로
+    const ca = Math.floor(d.x0 / cw), cb = Math.min(cols - 1, Math.floor(d.x1 / cw))
+    const ra = Math.floor(d.y0 / ch), rb = Math.min(rows - 1, Math.floor(d.y1 / ch))
+    for (let r = ra; r <= rb; r++)
+      for (let c = ca; c <= cb; c++) {
+        if (r >= r0 && r < r0 + s && c >= c0 && c < c0 + s) continue
+        const i = r * cols + c
+        if (out[i] === EMPTY || rgbToLab(unpackRgb(out[i]))[0] >= darkL) continue
+        const y0 = Math.floor(r * ch), y1 = Math.floor((r + 1) * ch), x0 = Math.floor(c * cw), x1 = Math.floor((c + 1) * cw)
+        const hist = new Map<number, number>()
+        let op = 0, tot = 0
+        for (let y = y0; y < y1 && y < h; y++)
+          for (let x = x0; x < x1 && x < w; x++) {
+            const k = y * w + x
+            tot++
+            if (data[k * 4 + 3] < OPAQUE_ALPHA || label[k] === d.id) continue
+            op++
+            const v = (data[k * 4] << 16) | (data[k * 4 + 1] << 8) | data[k * 4 + 2]
+            hist.set(v, (hist.get(v) ?? 0) + 1)
+          }
+        if (op * 4 < tot && s > 0) continue // 거의 점뿐인 칸은 그대로(지우는 점은 예외)
+        let best = out[i], bn = 0
+        for (const [v, n] of hist) if (n > bn) { bn = n; best = v }
+        out[i] = best
+      }
+    for (let r = r0; r < r0 + s; r++) for (let c = c0; c < c0 + s; c++) out[r * cols + c] = color
+  }
+  return out
+}
+
 /** 판 맞춤 여백(사방 빈칸 줄 수) */
 export const BOARD_MARGIN = 1
 
@@ -297,6 +384,94 @@ export function matchCells(cells: Int32Array, palette: readonly LabColor[]): Int
   const match = createMatcher(palette)
   const out = new Int16Array(cells.length)
   for (let i = 0; i < cells.length; i++) out[i] = cells[i] === EMPTY || palette.length === 0 ? EMPTY : match(unpackRgb(cells[i]))
+  return out
+}
+
+const chroma = (l: Lab) => Math.hypot(l[1], l[2])
+
+/**
+ * 대비 지키기: 원래 뚜렷이 다른 두 큰 색(예: 검정 윤곽선과 짙은 회색 머리)이 거의 같은 비즈로 바뀌면,
+ * 한쪽을 '거의 같은 거리의 다른 후보'로 바꿔 구별되게 한다. 칸 색 → 비즈 색 대응만 바꾸고 칸 모양은 그대로.
+ */
+export function keepContrast(
+  cells: Int32Array,
+  idx: Int16Array,
+  palette: readonly LabColor[],
+  share = PIXEL_DEFAULTS.distinctShare,
+  srcDE = PIXEL_DEFAULTS.distinctSrcDE,
+  tieDE = PIXEL_DEFAULTS.distinctTieDE,
+): Int16Array {
+  const count = new Map<number, number>()
+  const assign = new Map<number, number>()
+  let total = 0
+  for (let i = 0; i < cells.length; i++) {
+    if (cells[i] === EMPTY || idx[i] === EMPTY) continue
+    count.set(cells[i], (count.get(cells[i]) ?? 0) + 1)
+    assign.set(cells[i], idx[i])
+    total++
+  }
+  const major: { v: number; lab: Lab; cands: number[] }[] = []
+  for (const [v, n] of count) {
+    if (n < share * total) continue
+    const lab = rgbToLab(unpackRgb(v))
+    const best = deltaE2000(lab, palette[assign.get(v)!].lab)
+    const cands: number[] = []
+    palette.forEach((c, i) => { if (deltaE2000(lab, c.lab) <= best + tieDE) cands.push(i) })
+    major.push({ v, lab, cands })
+  }
+  if (major.length < 2) return idx
+  const src = major.map((a) => major.map((b) => deltaE2000(a.lab, b.lab)))
+  const de = (i: number, j: number) => deltaE2000(palette[i].lab, palette[j].lab)
+  // a의 비즈를 ci로 했을 때, 원래 다른 큰 색들과의 대비가 얼마나 남는지(가장 나쁜 비율)
+  const worst = (a: number, ci: number) => {
+    let m = Infinity
+    for (let b = 0; b < major.length; b++)
+      if (b !== a && src[a][b] >= srcDE) m = Math.min(m, de(ci, assign.get(major[b].v)!) / src[a][b])
+    return m
+  }
+  let changed = false
+  // 1) 대비를 크게 잃은 두 큰 색: 한쪽을 거의 같은 거리의 다른 후보로
+  for (let pass = 0; pass < 2; pass++)
+    for (let a = 0; a < major.length; a++)
+      for (let b = a + 1; b < major.length; b++) {
+        if (src[a][b] < srcDE) continue
+        // 대비를 10% 넘게 잃었고 비즈 색 차이가 작을 때만(ΔE 20 미만)
+        if (de(assign.get(major[a].v)!, assign.get(major[b].v)!) >= Math.min(0.9 * src[a][b], 20)) continue
+        let who = -1, pick = -1, gain = 0
+        for (const m of [a, b]) {
+          const cur = assign.get(major[m].v)!
+          const before = worst(m, cur)
+          for (const ci of major[m].cands) {
+            if (ci === cur) continue
+            const g = worst(m, ci) - before
+            if (g > gain) { gain = g; who = m; pick = ci }
+          }
+        }
+        if (who >= 0) { assign.set(major[who].v, pick); changed = true }
+      }
+  // 2) 원래 구별되는 큰 색(칸의 uniqueShare 이상)이 같은 비즈로 합쳐지면(예: 검정 선과 거의 검정인 옷),
+  //    많은 색부터 비즈를 정하고, 작은 쪽은 눈으로 구별되는 가장 가까운 비즈로 옮긴다(멀어도 uniqueMaxDE까지).
+  const big = major.map((_, k) => k).filter((k) => count.get(major[k].v)! >= PIXEL_DEFAULTS.uniqueShare * total)
+    .sort((x, y) => count.get(major[y].v)! - count.get(major[x].v)!)
+  const distinct = (x: number, y: number) => src[x][y] >= PIXEL_DEFAULTS.uniqueSrcDE && Math.abs(major[x].lab[0] - major[y].lab[0]) >= PIXEL_DEFAULTS.uniqueMinDL
+  for (let n = 1; n < big.length; n++) {
+    const k = big[n]
+    const clash = big.slice(0, n).filter((e) => distinct(k, e) && assign.get(major[e].v) === assign.get(major[k].v))
+    if (!clash.length) continue
+    const taken = new Set(big.slice(0, n).filter((e) => distinct(k, e)).map((e) => assign.get(major[e].v)!))
+    const partner = assign.get(major[clash[0]].v)!
+    let alt = -1
+    let altD = Infinity
+    palette.forEach((c, i) => {
+      if (taken.has(i) || chroma(c.lab) > chroma(major[k].lab) + PIXEL_DEFAULTS.uniqueMaxDC || de(i, partner) < PIXEL_DEFAULTS.uniqueSepDE) return
+      const d = deltaE2000(major[k].lab, c.lab)
+      if (d <= PIXEL_DEFAULTS.uniqueMaxDE && d < altD) { altD = d; alt = i }
+    })
+    if (alt >= 0) { assign.set(major[k].v, alt); changed = true }
+  }
+  if (!changed) return idx
+  const out = new Int16Array(idx.length)
+  for (let i = 0; i < idx.length; i++) out[i] = cells[i] === EMPTY || idx[i] === EMPTY ? idx[i] : assign.get(cells[i])!
   return out
 }
 
@@ -347,14 +522,36 @@ export function reduceColors(idx: Int16Array, palette: readonly LabColor[], maxC
 export const PIXEL_DEFAULTS = {
   /** 칸의 이 비율 이상이 어두운 픽셀이면 윤곽선 색을 고른다 */
   outlineShare: 0.3,
-  /** 어두운 픽셀 기준(Lab 밝기) */
-  darkL: 30,
+  /** 윤곽선으로 볼 어두운 픽셀 기준(Lab 밝기). 짙은 회색 머리(L≈25)는 윤곽선이 아니라 면으로 본다 */
+  darkL: 15,
   /** 칸 색은 칸 가운데 이 비율 영역에서 고른다 */
   innerFrac: 0.5,
   /** 이보다 가까운 색(ΔE00)끼리 합친다 */
   mergeDE: 6,
   /** 밝기 차이가 이 이상이면 합치지 않는다(흰색·연회색처럼 비즈로는 구별되는 색 보호) */
   mergeMaxDL: 4,
+  /** 대비 지키기: 큰 색(전체 칸의 이 비율 이상)끼리만 본다 */
+  distinctShare: 0.01,
+  /** 대비 지키기: 원래 이만큼(ΔE00) 이상 다른 색끼리만 본다 */
+  distinctSrcDE: 15,
+  /** 대비 지키기: 가장 가까운 색보다 이만큼(ΔE00)까지 먼 색은 '거의 같은 후보'로 본다 */
+  distinctTieDE: 2,
+  /** 구별 지키기: 원래 이만큼(ΔE00) 이상 다른 큰 색끼리는 같은 비즈로 합치지 않는다 */
+  /** 구별 지키기: 칸의 이 비율 이상인 큰 색만 */
+  uniqueShare: 0.03,
+  uniqueSrcDE: 3,
+  /** 구별 지키기: 대신 고를 비즈는 원래 색과 이 거리(ΔE00) 안에서만 */
+  uniqueMaxDE: 12,
+  /** 구별 지키기: 새 비즈는 짝 비즈와 이만큼(ΔE00) 이상 달라야 한다 */
+  uniqueSepDE: 8,
+  /** 구별 지키기: 밝기가 이만큼(L) 이상 다른 색끼리만(검정의 번진 픽셀끼리는 건드리지 않음) */
+  uniqueMinDL: 4,
+  /** 구별 지키기: 새 비즈가 원래 색보다 이만큼 넘게 더 진한 색이면 안 된다(회색이 파랑으로 가지 않게) */
+  uniqueMaxDC: 6,
+  /** 눈·점 고르게: 이 칸 수보다 큰 덩어리는 점으로 보지 않는다 */
+  dotMaxCells: 3.5,
+  /** 눈·점 고르게: 지름이 칸의 이 배수보다 작은 점은 지운다 */
+  dotMinCells: 0.75,
   /** 다수결 정리에서 이보다 가까운 색만 바꾼다(윤곽선·눈 보호) */
   majorityDE: 20,
 } as const
@@ -483,6 +680,8 @@ export interface PatternOptions {
   removeRim: boolean
   /** 판 맞춤: 0이 아니면 결과를 이 칸 수의 정사각형 판으로 만들고, 그림은 가운데에 사방 BOARD_MARGIN칸 여백을 두고 넣는다 */
   boardFit?: number
+  /** 판 맞춤일 때 그림 비율을 무시하고 안쪽(판 − 사방 여백)을 가로·세로 모두 꽉 채운다 */
+  fillBoard?: boolean
   /** 칸 색 정하기: average=영역 평균(사진에 유리), dominant=최다 색(그림의 회색 번짐 방지) */
   sampling: 'average' | 'dominant'
 }
@@ -512,6 +711,7 @@ export interface PatternResult {
 /** 이미 칸 평균색으로 줄인 cells(EMPTY 포함)로 한 팔레트용 도안을 만든다. */
 export function buildPattern(cells: Int32Array, cols: number, rows: number, palette: readonly LabColor[], opts: Pick<PatternOptions, 'maxColors' | 'cleanLone'>): PatternResult {
   let idx = matchCells(cells, palette)
+  if (opts.cleanLone) idx = keepContrast(cells, idx, palette)
   if (opts.cleanLone) idx = mergeSimilarColors(idx, palette, PIXEL_DEFAULTS.mergeDE, PIXEL_DEFAULTS.mergeMaxDL)
   idx = opts.maxColors > 0
     ? reduceColors(idx, palette, opts.maxColors)

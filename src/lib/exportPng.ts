@@ -9,6 +9,7 @@ export interface ExportInput {
   cells: Int16Array
   colors: readonly DrawColor[]
   boardCells: number
+  inset?: number
   missing?: (i: number) => boolean
   summary: PatternSummary
 }
@@ -49,7 +50,7 @@ export async function exportPatternPng(o: ExportInput): Promise<Blob> {
     Math.round(48 * k),
   )
 
-  drawPattern(ctx, { cols: o.cols, rows: o.rows, cells: o.cells, colors: o.colors, cellPx, boardCells: o.boardCells, missing: o.missing, showCodes: true }, Math.floor((width - gw) / 2), headH)
+  drawPattern(ctx, { cols: o.cols, rows: o.rows, cells: o.cells, colors: o.colors, cellPx, boardCells: o.boardCells, inset: o.inset, missing: o.missing, showCodes: true }, Math.floor((width - gw) / 2), headH)
 
   let y = headH + gh + Math.round(12 * k)
   ctx.fillStyle = '#1c1917'
