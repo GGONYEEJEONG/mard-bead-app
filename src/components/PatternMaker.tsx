@@ -5,7 +5,7 @@ import { palette } from '../lib/palette'
 import { BOARD_MARGIN, gridSize, boardsNeeded, type PatternOptions } from '../lib/pattern'
 import { makePattern } from '../lib/patternClient'
 import type { RunResult } from '../lib/runPattern'
-import { SETTINGS, approxCm } from '../lib/settings'
+import { SETTINGS, approxCm, singleBoardFor } from '../lib/settings'
 import { summarize } from '../lib/summary'
 import { STORAGE_KEY, parseStored } from '../store/inventory'
 import { BeadList } from './BeadList'
@@ -34,6 +34,8 @@ interface Made {
   boardCells: number
   /** 1판 도안이면 판 테두리 칸 수, 아니면 0 */
   inset: number
+  /** 그림에 맞춤으로 만들었는지 */
+  fit: boolean
   originalUrl: string
 }
 
@@ -121,6 +123,7 @@ export function PatternMaker({ active }: { active: boolean }) {
 
   const longSide = useMemo(() => {
     if (sizeKey === 'board') return boardCells
+    if (sizeKey === 'fit') return boardCells - 2 * BOARD_MARGIN
     const preset = SETTINGS.wallSizes.find((s) => s.key === sizeKey)
     if (preset) return preset.cells
     const n = Math.round(Number(custom))
@@ -136,7 +139,7 @@ export function PatternMaker({ active }: { active: boolean }) {
     setError('')
     try {
       const pixels = cropPixels(source.canvas, crop)
-      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0, fillBoard }
+      const options: PatternOptions = { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0, fillBoard, autoFit: sizeKey === 'fit' }
       const ownedNow = readOwned()
       setOwned(ownedNow)
       const result = await makePattern(pixels, options, [...ownedNow])
@@ -148,7 +151,7 @@ export function PatternMaker({ active }: { active: boolean }) {
       const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'))
       setMade((prev) => {
         if (prev) URL.revokeObjectURL(prev.originalUrl)
-        return { result, owned: ownedNow, boardCells, inset: sizeKey === 'board' ? BOARD_MARGIN : 0, originalUrl: blob ? URL.createObjectURL(blob) : '' }
+        return { result, owned: ownedNow, boardCells, inset: sizeKey === 'board' ? BOARD_MARGIN : 0, fit: sizeKey === 'fit', originalUrl: blob ? URL.createObjectURL(blob) : '' }
       })
       setWhich(result.mine ? 'mine' : 'recommended')
       setShowOriginal(false)
@@ -254,6 +257,9 @@ export function PatternMaker({ active }: { active: boolean }) {
                 {s.label} {s.cells}칸
               </button>
             ))}
+            <button type="button" className={sizeKey === 'fit' ? 'tab is-active' : 'tab'} aria-pressed={sizeKey === 'fit'} onClick={() => setSizeKey('fit')}>
+              그림에 맞춤
+            </button>
             <button type="button" className={sizeKey === 'custom' ? 'tab is-active' : 'tab'} aria-pressed={sizeKey === 'custom'} onClick={() => setSizeKey('custom')}>
               직접
             </button>
@@ -266,7 +272,11 @@ export function PatternMaker({ active }: { active: boolean }) {
             </label>
           )}
           <p className="size-info">
-            {sizeKey === 'board' ? (
+            {sizeKey === 'fit' ? (
+              <>
+                그림의 윤곽선 굵기를 재서 <b>선 한 줄이 비즈 한 칸</b>이 되는 크기로 정해요({SETTINGS.fitMin}~{SETTINGS.fitMax}칸). 눈·입이 가장 덜 뭉개지는 크기예요.
+              </>
+            ) : sizeKey === 'board' ? (
               <>
                 <b>{boardCells}×{boardCells}칸 판 1장</b> · 약 {approxCm(boardCells)}cm · 사방 {BOARD_MARGIN}칸 여백, 안쪽 {boardCells - 2 * BOARD_MARGIN}×{boardCells - 2 * BOARD_MARGIN}칸에 그림
               </>
@@ -290,7 +300,7 @@ export function PatternMaker({ active }: { active: boolean }) {
               </p>
             </>
           )}
-          {removeBg && sizeKey !== 'board' && <p className="hint">배경을 지우면 남는 여백을 잘라 그림에 칸을 다 써요. 그래서 짧은 변 칸 수가 조금 달라질 수 있어요.</p>}
+          {removeBg && sizeKey !== 'board' && sizeKey !== 'fit' && <p className="hint">배경을 지우면 남는 여백을 잘라 그림에 칸을 다 써요. 그래서 짧은 변 칸 수가 조금 달라질 수 있어요.</p>}
         </section>
 
         <section className="step">
@@ -431,6 +441,15 @@ export function PatternMaker({ active }: { active: boolean }) {
               <b>{summary.boards.total}장</b>
               {summary.boards.total > 1 && ` (가로 ${summary.boards.across} × 세로 ${summary.boards.down})`}
             </p>
+            {made.fit && (() => {
+              const one = singleBoardFor(summary.cols, summary.rows, BOARD_MARGIN)
+              return (
+                <p>
+                  그림에 맞춘 크기예요.{' '}
+                  {one ? <>큰 판을 쓰면 <b>{one}×{one}칸 판 1장</b>에 들어가요.</> : <>한 장짜리 판({SETTINGS.singleBoards[SETTINGS.singleBoards.length - 1]}칸)보다 커서 판을 이어 붙여야 해요.</>}
+                </p>
+              )
+            })()}
             <p>
               색 <b>{summary.used.length}개</b> · 비즈 <b>{summary.total.toLocaleString('ko-KR')}알</b>
             </p>

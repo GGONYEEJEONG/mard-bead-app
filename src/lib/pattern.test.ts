@@ -19,6 +19,7 @@ import {
   downsampleLines,
   pickDarkL,
   stripBorderLines,
+  removeSpecks,
   matchCells,
   reduceColors,
   removeBackground,
@@ -105,6 +106,40 @@ describe('removeBackground', () => {
     const { image, removed } = removeBackground(t, 10)
     expect(removed).toBe(0)
     expect(alphaAt(image, 1, 1)).toBe(255)
+  })
+  const solid = (w: number, h: number, f: (x: number, y: number) => number[]): RgbaImage => {
+    const data = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set([...f(x, y), 255], (y * w + x) * 4)
+    return { width: w, height: h, data }
+  }
+  it('체크무늬(투명 배경 무늬)는 두 색 모두 배경으로 지운다', () => {
+    const t = solid(20, 20, (x, y) => (x >= 8 && x < 12 && y >= 8 && y < 12 ? [200, 30, 30] : ((x >> 2) + (y >> 2)) % 2 ? [255, 255, 255] : [204, 204, 204]))
+    const { image, removed } = removeBackground(t, 10)
+    expect(removed).toBe(400 - 16)
+    expect(alphaAt(image, 10, 10)).toBe(255)
+  })
+  it('하늘·풀밭처럼 서로 다른 색 배경(장면 그림)은 지우지 않는다', () => {
+    const t = solid(20, 20, (_x, y) => (y < 10 ? [150, 200, 250] : [120, 200, 100]))
+    expect(removeBackground(t, 10).removed).toBe(0)
+  })
+  it('윤곽선이 1픽셀 끊겨도 안쪽 흰 몸통까지 새어 들어가지 않는다', () => {
+    // 흰 바탕, 10~29 사각형 검은 선(두께 2), 위쪽 선에 1픽셀 틈
+    const t = solid(40, 40, (x, y) => {
+      const ring = x >= 10 && x < 30 && y >= 10 && y < 30 && !(x >= 12 && x < 28 && y >= 12 && y < 28)
+      return ring && x !== 20 ? [20, 20, 20] : [255, 255, 255]
+    })
+    const { image } = removeBackground(t, 10)
+    expect(alphaAt(image, 2, 2)).toBe(0)
+    expect(alphaAt(image, 20, 20)).toBe(255) // 몸통 가운데
+  })
+})
+
+describe('removeSpecks', () => {
+  it('정해진 넓이보다 작은 떨어진 조각만 지운다', () => {
+    const t = fake(['R....', '.....', '..RRR', '..RRR', '..RRR'], { R })
+    const out = removeSpecks(t, 4)
+    expect(alphaAt(out, 0, 0)).toBe(0)
+    expect(alphaAt(out, 3, 3)).toBe(255)
   })
 })
 
@@ -336,6 +371,53 @@ describe('normalizeDots', () => {
     expect(black(5, 10)).toBe(4) // 오른쪽 눈 2×2
     expect(out[3 * cols + 5]).not.toBe(0) // 작은 점은 지워짐
   })
+  it('분홍 볼 위의 짧은 빗금은 지워 볼을 분홍으로 남기고, 흰 바탕 위 짧은 선(입)은 남긴다', () => {
+    const w = 80, h = 40, data = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const cheek = (x - 20) ** 2 / 225 + (y - 20) ** 2 / 100 <= 1
+      data.set(cheek ? [248, 180, 195, 255] : [255, 255, 255, 255], (y * w + x) * 4)
+    }
+    // 볼 위 빗금 하나, 흰 바탕 위 같은 크기 선 하나(대각선 두께 2)
+    for (let t = 0; t < 12; t++) for (const [ox, oy] of [[14, 14], [54, 14]]) for (let k = 0; k < 2; k++) data.set([20, 20, 20, 255], ((oy + t) * w + ox + Math.floor(t / 2) + k) * 4)
+    const img = { width: w, height: h, data }
+    const cols = 8, rows = 4
+    const out = normalizeDots(img, downsampleLines(img, cols, rows, 30), cols, rows, 30)
+    const darkIn = (c0: number, c1: number) => { let n = 0; for (let r = 0; r < rows; r++) for (let c = c0; c < c1; c++) if (out[r * cols + c] === 0x141414) n++; return n }
+    expect(darkIn(0, 4)).toBe(0)
+    expect(darkIn(4, 8)).toBeGreaterThan(0)
+  })
+  it('흰 반짝임이 든 큰 눈 두 개는 크기가 조금 달라도 같은 모양(귀퉁이 뺀 4×4 + 반짝임)이 된다', () => {
+    const w = 120, h = 60, data = new Uint8ClampedArray(w * h * 4).fill(240)
+    const eye = (cx: number, cy: number, r: number) => {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const d2 = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2
+        if (d2 > r * r) continue
+        const hl = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy + r / 3) ** 2 <= (r / 3) ** 2
+        data.set(hl ? [255, 255, 255, 255] : [20, 20, 20, 255], (y * w + x) * 4)
+      }
+    }
+    eye(30, 30, 20) // 지름 40 = 4칸
+    eye(88, 32, 18.5) // 조금 작은 눈
+    const img = { width: w, height: h, data }
+    const cols = 12, rows = 6
+    const out = normalizeDots(img, downsampleDominant(img, cols, rows), cols, rows, 30)
+    const shape = (c0: number, c1: number) => {
+      const lines: string[] = []
+      for (let r = 0; r < rows; r++) {
+        let line = ''
+        for (let c = c0; c < c1; c++) {
+          const v = out[r * cols + c]
+          line += v === 0x141414 ? 'B' : v === 0xffffff ? 'W' : '-'
+        }
+        lines.push(line)
+      }
+      return lines.join('/').replace(/^[-/]+|[-/]+$/g, '')
+    }
+    const left = shape(0, 6), right = shape(6, 12)
+    expect(left.replace(/-/g, '')).toBe(right.replace(/-/g, ''))
+    expect((left.match(/B/g) ?? []).length + (left.match(/W/g) ?? []).length).toBe(12) // 16칸 - 귀퉁이 4
+    expect(left).toContain('W')
+  })
 })
 
 describe('선 살리기', () => {
@@ -344,6 +426,19 @@ describe('선 살리기', () => {
     for (let i = 0; i < w * h; i++) data.set(bg, i * 4)
     return { width: w, height: h, data }
   }
+  it('칸 경계에 걸친 가는 선이 두 칸 굵기가 되면 한 칸 굵기로 줄인다(끊기지 않게)', () => {
+    const img = canvas(48, 48, [250, 240, 210, 255])
+    for (let y = 6; y < 10; y++) for (let x = 0; x < 48; x++) img.data.set([0, 0, 0, 255], (y * 48 + x) * 4)
+    const cols = 6, rows = 6
+    const out = downsampleLines(img, cols, rows, 30)
+    const dark = (r: number, c: number) => out[r * cols + c] === 0
+    let n = 0
+    for (let c = 0; c < cols; c++) {
+      expect(dark(0, c) || dark(1, c)).toBe(true) // 칸마다 선이 이어짐
+      n += (dark(0, c) ? 1 : 0) + (dark(1, c) ? 1 : 0)
+    }
+    expect(n).toBeLessThan(2 * cols)
+  })
   it('pickDarkL: 검은 선 그림은 기본값, 짙은 갈색 선 그림은 그 갈색까지', () => {
     const black = canvas(40, 40, [250, 240, 210, 255])
     for (let x = 0; x < 40; x++) black.data.set([0, 0, 0, 255], (20 * 40 + x) * 4)
@@ -358,6 +453,18 @@ describe('선 살리기', () => {
     const out = stripBorderLines(img)
     expect([out.width, out.height]).toEqual([30, 29])
     expect(stripBorderLines(out)).toBe(out) // 더 자를 게 없으면 그대로
+  })
+  it('stripBorderLines: 캡처 창의 두꺼운 테두리(4픽셀)도 잘라 내고, 그림 배경은 그대로 둔다', () => {
+    const w = 100, h = 100, data = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const frame = x < 4 || y < 4 || x >= w - 4 || y >= h - 4
+      data.set(frame ? [34, 36, 42, 255] : [255, 230, 230, 255], (y * w + x) * 4)
+    }
+    const out = stripBorderLines({ width: w, height: h, data })
+    expect([out.width, out.height]).toEqual([92, 92])
+    // 테두리 없이 같은 색 배경만 있으면 자르지 않는다
+    const plain = { width: 50, height: 50, data: new Uint8ClampedArray(50 * 50 * 4).fill(200) }
+    expect(stripBorderLines(plain)).toBe(plain)
   })
   it('downsampleLines: 칸보다 가는 대각선도 끊기지 않고 1칸 굵기로', () => {
     const n = 100, img = canvas(n, n, [250, 240, 210, 255])
