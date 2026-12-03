@@ -13,6 +13,7 @@ import {
   removeLightRim,
   trimEmptyCells,
   centerOnBoard,
+  normalizeDots,
   BOARD_MARGIN,
   trimTransparent,
   type LoneCell,
@@ -74,7 +75,9 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   const long = fit > 0 ? Math.max(1, fit - 2 * BOARD_MARGIN) : opts.longSide
   // 꽉 채우기: 가로·세로 모두 안쪽 칸 수로(그림이 늘어난다)
   const [gc, gr] = fit > 0 && opts.fillBoard ? [long, long] : gridSize(src.width, src.height, long)
-  const sampled = opts.sampling === 'dominant' ? downsampleDominant(src, gc, gr) : downsample(src, gc, gr)
+  let sampled = opts.sampling === 'dominant' ? downsampleDominant(src, gc, gr) : downsample(src, gc, gr)
+  // 눈·점은 크기를 고르게(두 눈 짝짝이 방지)
+  if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr)
   // 가장자리 빈 줄은 잘라 낸다(그림이 절반 미만인 가장자리 칸)
   const trimmed = trimEmptyCells(sampled, gc, gr)
   let cells = trimmed.cells

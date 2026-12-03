@@ -257,6 +257,93 @@ export function downsampleDominant(
   return cells
 }
 
+/**
+ * 눈·점 고르게: 원본에서 따로 떨어진 동그란 검은 점(눈, 점)은 칸 격자에 걸친 위치에 따라 1칸이 되기도 하고
+ * 2×2가 되기도 해 두 눈이 짝짝이가 된다. 점마다 지름에 맞는 정사각형(s×s칸)을 점 가운데에 다시 그리고,
+ * 점이 걸쳐 칠했던 나머지 칸은 점을 뺀 색으로 되돌린다.
+ */
+export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number = PIXEL_DEFAULTS.darkL): Int32Array {
+  const { width: w, height: h, data } = img
+  const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
+  const dark = new Uint8Array(w * h)
+  const darkCache = new Map<number, boolean>()
+  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+    if (data[p + 3] < OPAQUE_ALPHA) continue
+    const key = ((data[p] >> 3) << 10) | ((data[p + 1] >> 3) << 5) | (data[p + 2] >> 3)
+    let d = darkCache.get(key)
+    if (d === undefined) { d = rgbToLab([data[p], data[p + 1], data[p + 2]])[0] < darkL; darkCache.set(key, d) }
+    if (d) dark[i] = 1
+  }
+  // 이어진 검은 덩어리 찾기(4방향)
+  const label = new Int32Array(w * h).fill(-1)
+  const stack: number[] = []
+  const dots: { x0: number; y0: number; x1: number; y1: number; area: number; sx: number; sy: number; sr: number; sg: number; sb: number; id: number }[] = []
+  let id = 0
+  const maxSide = PIXEL_DEFAULTS.dotMaxCells * cell
+  for (let start = 0; start < w * h; start++) {
+    if (!dark[start] || label[start] >= 0) continue
+    let x0 = w, y0 = h, x1 = -1, y1 = -1, area = 0, sx = 0, sy = 0, sr = 0, sg = 0, sb = 0
+    label[start] = id
+    stack.push(start)
+    while (stack.length) {
+      const i = stack.pop()!
+      const x = i % w, y = (i - x) / w
+      area++; sx += x; sy += y; sr += data[i * 4]; sg += data[i * 4 + 1]; sb += data[i * 4 + 2]
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+      if (x > 0 && dark[i - 1] && label[i - 1] < 0) { label[i - 1] = id; stack.push(i - 1) }
+      if (x < w - 1 && dark[i + 1] && label[i + 1] < 0) { label[i + 1] = id; stack.push(i + 1) }
+      if (y > 0 && dark[i - w] && label[i - w] < 0) { label[i - w] = id; stack.push(i - w) }
+      if (y < h - 1 && dark[i + w] && label[i + w] < 0) { label[i + w] = id; stack.push(i + w) }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1
+    // 동그란 점: 칸 0.6~dotMaxCells개 크기, 가로세로 비슷, 상자를 많이 채움(원은 약 0.79)
+    if (bw <= maxSide && bh <= maxSide && Math.max(bw, bh) >= 0.4 * cell && Math.max(bw, bh) <= 1.6 * Math.min(bw, bh) && area >= 0.6 * bw * bh)
+      dots.push({ x0, y0, x1, y1, area, sx, sy, sr, sg, sb, id })
+    id++
+  }
+  if (!dots.length) return cells
+  const out = cells.slice()
+  for (const d of dots) {
+    const diam = Math.sqrt((4 * d.area) / Math.PI)
+    // 칸의 dotMinCells배보다 작은 점(예: 눈 옆 작은 점)은 지운다: 1칸으로 키우면 눈과 붙어 짝짝이로 보인다
+    const s = diam < PIXEL_DEFAULTS.dotMinCells * cell ? 0 : Math.max(1, Math.round(diam / cell))
+    const cx = d.sx / d.area / cw, cy = d.sy / d.area / ch
+    const c0 = s ? Math.min(cols - s, Math.max(0, Math.round(cx - s / 2))) : -1
+    const r0 = s ? Math.min(rows - s, Math.max(0, Math.round(cy - s / 2))) : -1
+    const color = (Math.round(d.sr / d.area) << 16) | (Math.round(d.sg / d.area) << 8) | Math.round(d.sb / d.area)
+    // 점이 걸친 칸 중 새 정사각형 밖은 점을 뺀 나머지 픽셀의 최다 색으로
+    const ca = Math.floor(d.x0 / cw), cb = Math.min(cols - 1, Math.floor(d.x1 / cw))
+    const ra = Math.floor(d.y0 / ch), rb = Math.min(rows - 1, Math.floor(d.y1 / ch))
+    for (let r = ra; r <= rb; r++)
+      for (let c = ca; c <= cb; c++) {
+        if (r >= r0 && r < r0 + s && c >= c0 && c < c0 + s) continue
+        const i = r * cols + c
+        if (out[i] === EMPTY || rgbToLab(unpackRgb(out[i]))[0] >= darkL) continue
+        const y0 = Math.floor(r * ch), y1 = Math.floor((r + 1) * ch), x0 = Math.floor(c * cw), x1 = Math.floor((c + 1) * cw)
+        const hist = new Map<number, number>()
+        let op = 0, tot = 0
+        for (let y = y0; y < y1 && y < h; y++)
+          for (let x = x0; x < x1 && x < w; x++) {
+            const k = y * w + x
+            tot++
+            if (data[k * 4 + 3] < OPAQUE_ALPHA || label[k] === d.id) continue
+            op++
+            const v = (data[k * 4] << 16) | (data[k * 4 + 1] << 8) | data[k * 4 + 2]
+            hist.set(v, (hist.get(v) ?? 0) + 1)
+          }
+        if (op * 4 < tot && s > 0) continue // 거의 점뿐인 칸은 그대로(지우는 점은 예외)
+        let best = out[i], bn = 0
+        for (const [v, n] of hist) if (n > bn) { bn = n; best = v }
+        out[i] = best
+      }
+    for (let r = r0; r < r0 + s; r++) for (let c = c0; c < c0 + s; c++) out[r * cols + c] = color
+  }
+  return out
+}
+
 /** 판 맞춤 여백(사방 빈칸 줄 수) */
 export const BOARD_MARGIN = 1
 
@@ -461,6 +548,10 @@ export const PIXEL_DEFAULTS = {
   uniqueMinDL: 4,
   /** 구별 지키기: 새 비즈가 원래 색보다 이만큼 넘게 더 진한 색이면 안 된다(회색이 파랑으로 가지 않게) */
   uniqueMaxDC: 6,
+  /** 눈·점 고르게: 이 칸 수보다 큰 덩어리는 점으로 보지 않는다 */
+  dotMaxCells: 3.5,
+  /** 눈·점 고르게: 지름이 칸의 이 배수보다 작은 점은 지운다 */
+  dotMinCells: 0.75,
   /** 다수결 정리에서 이보다 가까운 색만 바꾼다(윤곽선·눈 보호) */
   majorityDE: 20,
 } as const

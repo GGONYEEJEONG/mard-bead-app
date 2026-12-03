@@ -14,6 +14,7 @@ import {
   findLoneCells,
   gridSize,
   keepContrast,
+  normalizeDots,
   matchCells,
   reduceColors,
   removeBackground,
@@ -307,5 +308,28 @@ describe('keepContrast', () => {
     const cells = new Int32Array([...Array(10).fill(0x000000), ...Array(10).fill(0xffffff)])
     const idx = matchCells(cells, full)
     expect(keepContrast(cells, idx, full)).toBe(idx)
+  })
+})
+
+describe('normalizeDots', () => {
+  /** 흰 바탕에 검은 원 두 개: 격자에 걸친 위치가 다르다 */
+  function twoEyes() {
+    const w = 100, h = 40, data = new Uint8ClampedArray(w * h * 4).fill(255)
+    const circle = (cx: number, cy: number, r: number) => {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) data.set([0, 0, 0, 255], (y * w + x) * 4)
+    }
+    circle(25, 20, 10) // 칸 경계(20, 30)에 걸침
+    circle(75, 15, 10) // 칸 가운데(70~80)
+    circle(50, 32, 2) // 아주 작은 점
+    return { width: w, height: h, data }
+  }
+  it('같은 크기의 점은 위치와 상관없이 같은 크기의 칸 덩어리가 되고, 아주 작은 점은 지운다', () => {
+    const img = twoEyes()
+    const cols = 10, rows = 4
+    const out = normalizeDots(img, downsampleDominant(img, cols, rows), cols, rows)
+    const black = (c0: number, c1: number) => { let n = 0; for (let r = 0; r < rows; r++) for (let c = c0; c < c1; c++) if (out[r * cols + c] === 0) n++; return n }
+    expect(black(0, 5)).toBe(4) // 왼쪽 눈 2×2
+    expect(black(5, 10)).toBe(4) // 오른쪽 눈 2×2
+    expect(out[3 * cols + 5]).not.toBe(0) // 작은 점은 지워짐
   })
 })
