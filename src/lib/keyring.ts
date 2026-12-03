@@ -12,12 +12,12 @@ import { EMPTY } from './pattern'
 export const KEYRING = {
   /** 크기(긴 변 칸 수, 테두리·고리 포함) */
   sizes: [
-    { key: 's', label: '소', cells: 20 },
-    { key: 'm', label: '중', cells: 25 },
-    { key: 'l', label: '대', cells: 30 },
+    { key: 's', label: '소', cells: 30 },
+    { key: 'm', label: '중', cells: 35 },
+    { key: 'l', label: '대', cells: 40 },
   ],
   customMin: 15,
-  customMax: 40,
+  customMax: 50,
   defaultMaxColors: 12,
   /** 기본 테두리 색 */
   borderCode: 'H7',

@@ -53,7 +53,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [purpose, setPurpose] = useState<Purpose>('wall')
   const [sizeKey, setSizeKey] = useState<string>('board')
   const [keySize, setKeySize] = useState<string>('m')
-  const [keyCustom, setKeyCustom] = useState('25')
+  const [keyCustom, setKeyCustom] = useState('35')
   const [border, setBorder] = useState(true)
   const [borderCode, setBorderCode] = useState<string>(KEYRING.borderCode)
   const [hook, setHook] = useState(true)
