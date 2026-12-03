@@ -1328,6 +1328,14 @@ export interface PatternOptions {
   autoFit?: boolean
   /** 칸 색 정하기: average=영역 평균(사진에 유리), dominant=최다 색(그림의 회색 번짐 방지) */
   sampling: 'average' | 'dominant'
+  /** 키링 모드: 있으면 longSide는 테두리·고리까지 포함한 전체 긴 변. 판 맞춤·그림에 맞춤은 쓰지 않는다 */
+  keyring?: {
+    /** 테두리 색 번호(없으면 테두리 없음) */
+    border: string | null
+    hook: boolean
+    /** 고리를 자동 자리에서 좌우로 옮긴 칸 수 */
+    hookShift: number
+  }
 }
 
 /** 설정값 */
