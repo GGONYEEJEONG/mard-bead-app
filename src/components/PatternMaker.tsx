@@ -442,17 +442,9 @@ export function PatternMaker({ active }: { active: boolean }) {
               1,000알 넘는 색:{' '}
               {summary.overSet.length ? <span className="red">{summary.overSet.map((u) => `${u.code}(${u.count.toLocaleString('ko-KR')})`).join(', ')}</span> : '없음'}
             </p>
-            <p>
-              손볼 곳:{' '}
-              {summary.fixCount
-                ? `${summary.fixes.join(', ')}${summary.fixCount > summary.fixes.length ? ` 외 ${summary.fixCount - summary.fixes.length}곳` : ''} — 혼자 떨어진 1칸이에요. 눈·점이면 그대로 두고, 아니면 옆 색으로 바꿔 주세요.`
-                : '없음'}
-            </p>
-            {view.cleaned > 0 && <p className="muted">외톨이 정리로 {view.cleaned}칸을 주변 색으로 바꿨어요.</p>}
             {summary.boards.total > 1 && (
               <p className="muted">다림질: 판을 이어 붙인 채 다림질 종이를 덮고 한 번에 다리면 판 사이 이음새가 튼튼해요.</p>
             )}
-            <p className="muted">cm는 판마다 칸 간격이 조금 달라 대략값이에요. 계산 {Math.round(r.ms).toLocaleString('ko-KR')}ms.</p>
           </section>
 
           {which === 'recommended' && summary.missing.length > 0 && (
