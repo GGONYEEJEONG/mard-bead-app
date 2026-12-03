@@ -300,6 +300,8 @@ export function matchCells(cells: Int32Array, palette: readonly LabColor[]): Int
   return out
 }
 
+const chroma = (l: Lab) => Math.hypot(l[1], l[2])
+
 /**
  * 대비 지키기: 원래 뚜렷이 다른 두 큰 색(예: 검정 윤곽선과 짙은 회색 머리)이 거의 같은 비즈로 바뀌면,
  * 한쪽을 '거의 같은 거리의 다른 후보'로 바꿔 구별되게 한다. 칸 색 → 비즈 색 대응만 바꾸고 칸 모양은 그대로.
@@ -341,6 +343,7 @@ export function keepContrast(
     return m
   }
   let changed = false
+  // 1) 대비를 크게 잃은 두 큰 색: 한쪽을 거의 같은 거리의 다른 후보로
   for (let pass = 0; pass < 2; pass++)
     for (let a = 0; a < major.length; a++)
       for (let b = a + 1; b < major.length; b++) {
@@ -359,6 +362,26 @@ export function keepContrast(
         }
         if (who >= 0) { assign.set(major[who].v, pick); changed = true }
       }
+  // 2) 원래 구별되는 큰 색(칸의 uniqueShare 이상)이 같은 비즈로 합쳐지면(예: 검정 선과 거의 검정인 옷),
+  //    많은 색부터 비즈를 정하고, 작은 쪽은 눈으로 구별되는 가장 가까운 비즈로 옮긴다(멀어도 uniqueMaxDE까지).
+  const big = major.map((_, k) => k).filter((k) => count.get(major[k].v)! >= PIXEL_DEFAULTS.uniqueShare * total)
+    .sort((x, y) => count.get(major[y].v)! - count.get(major[x].v)!)
+  const distinct = (x: number, y: number) => src[x][y] >= PIXEL_DEFAULTS.uniqueSrcDE && Math.abs(major[x].lab[0] - major[y].lab[0]) >= PIXEL_DEFAULTS.uniqueMinDL
+  for (let n = 1; n < big.length; n++) {
+    const k = big[n]
+    const clash = big.slice(0, n).filter((e) => distinct(k, e) && assign.get(major[e].v) === assign.get(major[k].v))
+    if (!clash.length) continue
+    const taken = new Set(big.slice(0, n).filter((e) => distinct(k, e)).map((e) => assign.get(major[e].v)!))
+    const partner = assign.get(major[clash[0]].v)!
+    let alt = -1
+    let altD = Infinity
+    palette.forEach((c, i) => {
+      if (taken.has(i) || chroma(c.lab) > chroma(major[k].lab) + PIXEL_DEFAULTS.uniqueMaxDC || de(i, partner) < PIXEL_DEFAULTS.uniqueSepDE) return
+      const d = deltaE2000(major[k].lab, c.lab)
+      if (d <= PIXEL_DEFAULTS.uniqueMaxDE && d < altD) { altD = d; alt = i }
+    })
+    if (alt >= 0) { assign.set(major[k].v, alt); changed = true }
+  }
   if (!changed) return idx
   const out = new Int16Array(idx.length)
   for (let i = 0; i < idx.length; i++) out[i] = cells[i] === EMPTY || idx[i] === EMPTY ? idx[i] : assign.get(cells[i])!
@@ -426,6 +449,18 @@ export const PIXEL_DEFAULTS = {
   distinctSrcDE: 15,
   /** 대비 지키기: 가장 가까운 색보다 이만큼(ΔE00)까지 먼 색은 '거의 같은 후보'로 본다 */
   distinctTieDE: 2,
+  /** 구별 지키기: 원래 이만큼(ΔE00) 이상 다른 큰 색끼리는 같은 비즈로 합치지 않는다 */
+  /** 구별 지키기: 칸의 이 비율 이상인 큰 색만 */
+  uniqueShare: 0.03,
+  uniqueSrcDE: 3,
+  /** 구별 지키기: 대신 고를 비즈는 원래 색과 이 거리(ΔE00) 안에서만 */
+  uniqueMaxDE: 12,
+  /** 구별 지키기: 새 비즈는 짝 비즈와 이만큼(ΔE00) 이상 달라야 한다 */
+  uniqueSepDE: 8,
+  /** 구별 지키기: 밝기가 이만큼(L) 이상 다른 색끼리만(검정의 번진 픽셀끼리는 건드리지 않음) */
+  uniqueMinDL: 4,
+  /** 구별 지키기: 새 비즈가 원래 색보다 이만큼 넘게 더 진한 색이면 안 된다(회색이 파랑으로 가지 않게) */
+  uniqueMaxDC: 6,
   /** 다수결 정리에서 이보다 가까운 색만 바꾼다(윤곽선·눈 보호) */
   majorityDE: 20,
 } as const

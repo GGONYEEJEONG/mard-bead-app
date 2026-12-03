@@ -294,6 +294,15 @@ describe('keepContrast', () => {
     expect(code(after[0])).toBe('H7')
     expect(after[80]).toBe(before[80]) // 피부는 그대로
   })
+  it('검정 선과 거의 검정인 옷처럼 원래 다른 큰 색은 같은 비즈로 합치지 않는다', () => {
+    const cells = new Int32Array([...Array(50).fill(0x000000), ...Array(40).fill(0x141414), ...Array(40).fill(0xfff4f2)])
+    const before = matchCells(cells, full)
+    expect(before[50]).toBe(before[0]) // 가장 가까운 색만 쓰면 둘 다 H7
+    const after = keepContrast(cells, before, full)
+    expect(code(after[0])).toBe('H7') // 많은 쪽은 그대로
+    expect(code(after[50])).toBe('H6') // 적은 쪽은 구별되는 짙은 회색으로
+    expect(after[90]).toBe(before[90])
+  })
   it('바꿀 필요가 없으면 그대로 돌려준다', () => {
     const cells = new Int32Array([...Array(10).fill(0x000000), ...Array(10).fill(0xffffff)])
     const idx = matchCells(cells, full)
