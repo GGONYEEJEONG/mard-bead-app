@@ -21,6 +21,17 @@ function sample() {
 }
 
 describe('runPattern', () => {
+  it('그림에 맞춤: 윤곽선 굵기(4픽셀)가 비즈 한 칸이 되도록 긴 변 칸 수를 정한다', () => {
+    // 200×200 흰 바탕에 굵기 4픽셀 검은 네모 윤곽선 → 200 / 4 = 50칸
+    const w = 200, data = new Uint8ClampedArray(w * w * 4)
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+      const ring = x >= 20 && x < 180 && y >= 20 && y < 180 && !(x >= 24 && x < 176 && y >= 24 && y < 176)
+      data.set(ring ? [0, 0, 0, 255] : [255, 255, 255, 255], (y * w + x) * 4)
+    }
+    const r = runPattern({ width: w, height: w, data }, { ...opts, removeBg: false, longSide: 30, autoFit: true, boardFit: 52 }, palette.colors, new Set())
+    expect(r.cols).toBe(50)
+    expect(r.rows).toBe(50)
+  })
   it('판 맞춤: 판 크기 정사각형, 사방 1칸 여백', () => {
     const r = runPattern(sample(), { ...opts, boardFit: 6 }, palette.colors, new Set())
     expect([r.cols, r.rows]).toEqual([6, 6])

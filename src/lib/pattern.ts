@@ -1299,6 +1299,8 @@ export interface PatternOptions {
   boardFit?: number
   /** 판 맞춤일 때 그림 비율을 무시하고 안쪽(판 − 사방 여백)을 가로·세로 모두 꽉 채운다 */
   fillBoard?: boolean
+  /** 그림에 맞춤: longSide 대신 윤곽선 굵기가 비즈 한 칸이 되는 크기(suggestLongSide)로 */
+  autoFit?: boolean
   /** 칸 색 정하기: average=영역 평균(사진에 유리), dominant=최다 색(그림의 회색 번짐 방지) */
   sampling: 'average' | 'dominant'
 }

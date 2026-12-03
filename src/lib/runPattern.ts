@@ -19,6 +19,7 @@ import {
   BOARD_MARGIN,
   trimTransparent,
   removeSpecks,
+  suggestLongSide,
   type LoneCell,
   type PatternOptions,
   type RgbaImage,
@@ -76,8 +77,8 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   }
   // 흰 스티커 테두리: 이미지 긴 변의 1.2% 두께까지만 지운다
   if (opts.removeRim) src = removeLightRim(src, Math.max(2, Math.round(Math.max(img.width, img.height) * RIM_DEPTH)))
-  const fit = opts.boardFit ?? 0
-  const long = fit > 0 ? Math.max(1, fit - 2 * BOARD_MARGIN) : opts.longSide
+  const fit = opts.autoFit ? 0 : (opts.boardFit ?? 0)
+  let long = fit > 0 ? Math.max(1, fit - 2 * BOARD_MARGIN) : opts.longSide
   // 비즈 반 알보다 작은 떨어진 조각(캡처 모서리 찌꺼기 등)은 지운다
   if (removed > 0) {
     const cellPx = Math.max(src.width, src.height) / long
@@ -86,6 +87,8 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   // 투명 여백을 잘라 칸을 그림에 다 쓴다
   src = trimTransparent(src)
   // 꽉 채우기: 가로·세로 모두 안쪽 칸 수로(그림이 늘어난다)
+  // 그림에 맞춤: 선 굵기를 재서 칸 수를 정한다(선이 거의 없으면 정한 longSide 그대로)
+  if (opts.autoFit) long = suggestLongSide(src, pickDarkL(src)) || long
   const [gc, gr] = fit > 0 && opts.fillBoard ? [long, long] : gridSize(src.width, src.height, long)
   // 윤곽선 밝기 기준은 그림마다(검은 선 / 짙은 갈색 선)
   const darkL = pickDarkL(src)
