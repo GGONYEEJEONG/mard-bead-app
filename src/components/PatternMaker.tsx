@@ -6,7 +6,7 @@ import { BOARD_MARGIN, gridSize, boardsNeeded, type PatternOptions } from '../li
 import { KEYRING } from '../lib/keyring'
 import { makePattern } from '../lib/patternClient'
 import type { RunResult } from '../lib/runPattern'
-import { SETTINGS, approxCm, singleBoardFor } from '../lib/settings'
+import { BOARD_KEY, SETTINGS, approxCm, parseBoardCells } from '../lib/settings'
 import { summarize } from '../lib/summary'
 import { STORAGE_KEY, parseStored } from '../store/inventory'
 import { BeadList } from './BeadList'
@@ -14,6 +14,22 @@ import { CropBox } from './CropBox'
 import { PatternGrid } from './PatternGrid'
 
 const validCodes = new Set(palette.colors.map((c) => c.code))
+
+function readBoardCells(): number {
+  try {
+    return parseBoardCells(localStorage.getItem(BOARD_KEY))
+  } catch {
+    return SETTINGS.boardCells
+  }
+}
+
+function saveBoardCells(n: number) {
+  try {
+    localStorage.setItem(BOARD_KEY, String(n))
+  } catch {
+    /* 저장이 막힌 브라우저면 이번에만 쓴다 */
+  }
+}
 
 function readOwned(): Set<string> {
   try {
@@ -66,7 +82,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [bgTol, setBgTol] = useState<number>(SETTINGS.bgTolerance.default)
   const [sampling, setSampling] = useState<PatternOptions['sampling']>('dominant')
   const [fillBoard, setFillBoard] = useState(false)
-  const [boardCells, setBoardCells] = useState<number>(SETTINGS.boardCells)
+  const [boardCells, setBoardCells] = useState<number>(readBoardCells)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [made, setMade] = useState<Made | null>(null)
@@ -365,6 +381,26 @@ export function PatternMaker({ active }: { active: boolean }) {
               직접
             </button>
           </div>
+          <div className="field-row">
+            <span>내 판 크기</span>
+            <div className="choice">
+              {SETTINGS.boardChoices.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className={boardCells === n ? 'tab is-active' : 'tab'}
+                  aria-pressed={boardCells === n}
+                  onClick={() => {
+                    setBoardCells(n)
+                    saveBoardCells(n)
+                  }}
+                >
+                  {n}칸
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="hint">가진 판 중 가장 큰 판을 골라 주세요. 판이 몇 장 필요한지 이 판 기준으로 알려 드려요(기기에 저장돼요).</p>
           {sizeKey === 'custom' && (
             <label className="field">
               긴 변
@@ -482,16 +518,6 @@ export function PatternMaker({ active }: { active: boolean }) {
               </button>
             </div>
           </div>
-          {!keyring && <div className="field-row">
-            <span>판 칸 수</span>
-            <div className="choice">
-              {SETTINGS.boardChoices.map((n) => (
-                <button key={n} type="button" className={boardCells === n ? 'tab is-active' : 'tab'} aria-pressed={boardCells === n} onClick={() => setBoardCells(n)}>
-                  {n}칸
-                </button>
-              ))}
-            </div>
-          </div>}
           <p className="hint">
             {owned.size > 0 ? `보유 ${owned.size}색으로 만든 '내 색 도안'과 221색 '추천 색 도안'을 함께 만들어요.` : "보유 색이 없어 221색 '추천 색 도안'만 만들어요."}
           </p>
@@ -581,15 +607,7 @@ export function PatternMaker({ active }: { active: boolean }) {
               <b>{summary.boards.total}장</b>
               {summary.boards.total > 1 && ` (가로 ${summary.boards.across} × 세로 ${summary.boards.down})`}
             </p>
-            {made.fit && (() => {
-              const one = singleBoardFor(summary.cols, summary.rows, BOARD_MARGIN)
-              return (
-                <p>
-                  그림에 맞춘 크기예요.{' '}
-                  {one ? <>큰 판을 쓰면 <b>{one}×{one}칸 판 1장</b>에 들어가요.</> : <>한 장짜리 판({SETTINGS.singleBoards[SETTINGS.singleBoards.length - 1]}칸)보다 커서 판을 이어 붙여야 해요.</>}
-                </p>
-              )
-            })()}
+            {made.fit && <p>그림에 맞춘 크기예요. 윤곽선 한 줄이 비즈 한 칸이 되게 정했어요.</p>}
             <p>
               색 <b>{summary.used.length}개</b> · 비즈 <b>{summary.total.toLocaleString('ko-KR')}알</b>
             </p>

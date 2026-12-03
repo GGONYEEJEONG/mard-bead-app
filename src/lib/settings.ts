@@ -2,11 +2,10 @@
 export const SETTINGS = {
   /** 판 위 1칸 간격(cm), 2.6mm 비즈 기준 근사값 */
   cellCm: 0.26,
-  /** 판 칸 수 기본값(연결형 52칸 판) */
+  /** 내 판 크기 기본값(52칸 판). 사용자가 고르면 기기에 저장한다 */
   boardCells: 52,
-  boardChoices: [52, 50, 29],
-  /** 한 장짜리 2.6mm 판 크기(칸). 52가 흔하고 78·104도 판다(약 20cm·27cm). 출처: mypindou.com 판 크기 계산기, 1688 판매 목록 */
-  singleBoards: [52, 78, 104],
+  /** 고를 수 있는 판 크기(칸). 2.6mm 한 장짜리 판은 52가 흔하고 78·104도 판다(약 20cm·27cm). 출처: mypindou.com 판 크기 계산기, 1688 판매 목록 */
+  boardChoices: [29, 50, 52, 78, 104],
   /** 그림에 맞춤 칸 수 범위 */
   fitMin: 29,
   fitMax: 150,
@@ -32,9 +31,11 @@ export function approxCm(cells: number): string {
   return (cells * SETTINGS.cellCm).toFixed(1)
 }
 
-/** 그림(가로×세로 칸)이 테두리 margin칸을 두고 한 장에 들어가는 가장 작은 판(칸). 없으면 0 */
-export function singleBoardFor(cols: number, rows: number, margin: number): number {
-  const need = Math.max(cols, rows)
-  for (const n of SETTINGS.singleBoards) if (n - 2 * margin >= need) return n
-  return 0
+/** 기기에 저장한 '내 판 크기' 키 */
+export const BOARD_KEY = 'mard-board-cells'
+
+/** 저장된 판 크기 글자 → 칸 수. 고를 수 있는 값이 아니면 기본값 */
+export function parseBoardCells(text: string | null): number {
+  const n = Number(text)
+  return (SETTINGS.boardChoices as readonly number[]).includes(n) ? n : SETTINGS.boardCells
 }
