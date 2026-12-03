@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { singleBoardFor } from './settings'
+import { parseBoardCells } from './settings'
 import { patternTicks } from './drawPattern'
 
-describe('singleBoardFor', () => {
-  it('테두리 1칸을 두고 들어가는 가장 작은 한 장짜리 판', () => {
-    expect(singleBoardFor(50, 40, 1)).toBe(52)
-    expect(singleBoardFor(55, 61, 1)).toBe(78)
-    expect(singleBoardFor(88, 80, 1)).toBe(104)
-    expect(singleBoardFor(103, 150, 1)).toBe(0)
+describe('parseBoardCells', () => {
+  it('저장된 판 크기를 읽고, 없거나 이상하면 52칸', () => {
+    expect(parseBoardCells('78')).toBe(78)
+    expect(parseBoardCells('29')).toBe(29)
+    expect(parseBoardCells(null)).toBe(52)
+    expect(parseBoardCells('60')).toBe(52)
+    expect(parseBoardCells('abc')).toBe(52)
   })
 })
 
