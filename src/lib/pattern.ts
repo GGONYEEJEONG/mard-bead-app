@@ -300,6 +300,71 @@ export function matchCells(cells: Int32Array, palette: readonly LabColor[]): Int
   return out
 }
 
+/**
+ * 대비 지키기: 원래 뚜렷이 다른 두 큰 색(예: 검정 윤곽선과 짙은 회색 머리)이 거의 같은 비즈로 바뀌면,
+ * 한쪽을 '거의 같은 거리의 다른 후보'로 바꿔 구별되게 한다. 칸 색 → 비즈 색 대응만 바꾸고 칸 모양은 그대로.
+ */
+export function keepContrast(
+  cells: Int32Array,
+  idx: Int16Array,
+  palette: readonly LabColor[],
+  share = PIXEL_DEFAULTS.distinctShare,
+  srcDE = PIXEL_DEFAULTS.distinctSrcDE,
+  tieDE = PIXEL_DEFAULTS.distinctTieDE,
+): Int16Array {
+  const count = new Map<number, number>()
+  const assign = new Map<number, number>()
+  let total = 0
+  for (let i = 0; i < cells.length; i++) {
+    if (cells[i] === EMPTY || idx[i] === EMPTY) continue
+    count.set(cells[i], (count.get(cells[i]) ?? 0) + 1)
+    assign.set(cells[i], idx[i])
+    total++
+  }
+  const major: { v: number; lab: Lab; cands: number[] }[] = []
+  for (const [v, n] of count) {
+    if (n < share * total) continue
+    const lab = rgbToLab(unpackRgb(v))
+    const best = deltaE2000(lab, palette[assign.get(v)!].lab)
+    const cands: number[] = []
+    palette.forEach((c, i) => { if (deltaE2000(lab, c.lab) <= best + tieDE) cands.push(i) })
+    major.push({ v, lab, cands })
+  }
+  if (major.length < 2) return idx
+  const src = major.map((a) => major.map((b) => deltaE2000(a.lab, b.lab)))
+  const de = (i: number, j: number) => deltaE2000(palette[i].lab, palette[j].lab)
+  // a의 비즈를 ci로 했을 때, 원래 다른 큰 색들과의 대비가 얼마나 남는지(가장 나쁜 비율)
+  const worst = (a: number, ci: number) => {
+    let m = Infinity
+    for (let b = 0; b < major.length; b++)
+      if (b !== a && src[a][b] >= srcDE) m = Math.min(m, de(ci, assign.get(major[b].v)!) / src[a][b])
+    return m
+  }
+  let changed = false
+  for (let pass = 0; pass < 2; pass++)
+    for (let a = 0; a < major.length; a++)
+      for (let b = a + 1; b < major.length; b++) {
+        if (src[a][b] < srcDE) continue
+        // 대비를 10% 넘게 잃었고 비즈 색 차이가 작을 때만(ΔE 20 미만)
+        if (de(assign.get(major[a].v)!, assign.get(major[b].v)!) >= Math.min(0.9 * src[a][b], 20)) continue
+        let who = -1, pick = -1, gain = 0
+        for (const m of [a, b]) {
+          const cur = assign.get(major[m].v)!
+          const before = worst(m, cur)
+          for (const ci of major[m].cands) {
+            if (ci === cur) continue
+            const g = worst(m, ci) - before
+            if (g > gain) { gain = g; who = m; pick = ci }
+          }
+        }
+        if (who >= 0) { assign.set(major[who].v, pick); changed = true }
+      }
+  if (!changed) return idx
+  const out = new Int16Array(idx.length)
+  for (let i = 0; i < idx.length; i++) out[i] = cells[i] === EMPTY || idx[i] === EMPTY ? idx[i] : assign.get(cells[i])!
+  return out
+}
+
 /** 팔레트 위치별 개수. */
 export function countColors(idx: Int16Array, paletteSize: number): Int32Array {
   const counts = new Int32Array(paletteSize)
@@ -347,14 +412,20 @@ export function reduceColors(idx: Int16Array, palette: readonly LabColor[], maxC
 export const PIXEL_DEFAULTS = {
   /** 칸의 이 비율 이상이 어두운 픽셀이면 윤곽선 색을 고른다 */
   outlineShare: 0.3,
-  /** 어두운 픽셀 기준(Lab 밝기) */
-  darkL: 30,
+  /** 윤곽선으로 볼 어두운 픽셀 기준(Lab 밝기). 짙은 회색 머리(L≈25)는 윤곽선이 아니라 면으로 본다 */
+  darkL: 15,
   /** 칸 색은 칸 가운데 이 비율 영역에서 고른다 */
   innerFrac: 0.5,
   /** 이보다 가까운 색(ΔE00)끼리 합친다 */
   mergeDE: 6,
   /** 밝기 차이가 이 이상이면 합치지 않는다(흰색·연회색처럼 비즈로는 구별되는 색 보호) */
   mergeMaxDL: 4,
+  /** 대비 지키기: 큰 색(전체 칸의 이 비율 이상)끼리만 본다 */
+  distinctShare: 0.01,
+  /** 대비 지키기: 원래 이만큼(ΔE00) 이상 다른 색끼리만 본다 */
+  distinctSrcDE: 15,
+  /** 대비 지키기: 가장 가까운 색보다 이만큼(ΔE00)까지 먼 색은 '거의 같은 후보'로 본다 */
+  distinctTieDE: 2,
   /** 다수결 정리에서 이보다 가까운 색만 바꾼다(윤곽선·눈 보호) */
   majorityDE: 20,
 } as const
@@ -514,6 +585,7 @@ export interface PatternResult {
 /** 이미 칸 평균색으로 줄인 cells(EMPTY 포함)로 한 팔레트용 도안을 만든다. */
 export function buildPattern(cells: Int32Array, cols: number, rows: number, palette: readonly LabColor[], opts: Pick<PatternOptions, 'maxColors' | 'cleanLone'>): PatternResult {
   let idx = matchCells(cells, palette)
+  if (opts.cleanLone) idx = keepContrast(cells, idx, palette)
   if (opts.cleanLone) idx = mergeSimilarColors(idx, palette, PIXEL_DEFAULTS.mergeDE, PIXEL_DEFAULTS.mergeMaxDL)
   idx = opts.maxColors > 0
     ? reduceColors(idx, palette, opts.maxColors)

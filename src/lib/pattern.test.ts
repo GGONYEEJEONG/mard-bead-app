@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { toLabPalette, type Rgb } from './color'
+import { palette } from './palette'
 import {
   EMPTY,
   boardsNeeded,
@@ -12,6 +13,7 @@ import {
   smoothMajority,
   findLoneCells,
   gridSize,
+  keepContrast,
   matchCells,
   reduceColors,
   removeBackground,
@@ -275,5 +277,26 @@ describe('판 맞춤', () => {
   it('판 가운데에 놓는다', () => {
     const out = centerOnBoard(Int32Array.from([1, 2]), 2, 1, 4, 3)
     expect([...out]).toEqual([E, E, E, E, E, 1, 2, E, E, E, E, E])
+  })
+})
+
+describe('keepContrast', () => {
+  const full = toLabPalette(palette.colors)
+  const code = (i: number) => palette.colors[i].code
+  it('검정 윤곽선과 짙은 회색 머리가 거의 같은 비즈로 가지 않게 한다', () => {
+    const black = 0x000000, hair = 0x3b3b3b, skin = 0xfff4f2
+    const cells = new Int32Array([...Array(40).fill(black), ...Array(40).fill(hair), ...Array(40).fill(skin)])
+    const before = matchCells(cells, full)
+    const after = keepContrast(cells, before, full)
+    expect(code(before[0])).toBe('H7')
+    expect(code(before[40])).toBe('H6') // 가장 가까운 색
+    expect(code(after[40])).toBe('H5') // 거의 같은 거리의 더 밝은 회색으로
+    expect(code(after[0])).toBe('H7')
+    expect(after[80]).toBe(before[80]) // 피부는 그대로
+  })
+  it('바꿀 필요가 없으면 그대로 돌려준다', () => {
+    const cells = new Int32Array([...Array(10).fill(0x000000), ...Array(10).fill(0xffffff)])
+    const idx = matchCells(cells, full)
+    expect(keepContrast(cells, idx, full)).toBe(idx)
   })
 })
