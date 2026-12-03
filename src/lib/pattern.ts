@@ -575,7 +575,7 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
             const v = (data[k * 4] << 16) | (data[k * 4 + 1] << 8) | data[k * 4 + 2]
             hist.set(v, (hist.get(v) ?? 0) + 1)
           }
-        if (op * 4 < tot && s > 0) continue // 거의 점뿐인 칸은 그대로(지우는 점은 예외)
+        if (op * 4 < tot && s > 0 && s < 4) continue // 거의 점뿐인 칸은 그대로(지우는 점, 귀퉁이를 비운 4칸 이상 눈은 예외)
         let best = out[i], bn = 0
         for (const [v, n] of hist) if (n > bn) { bn = n; best = v }
         out[i] = best
@@ -741,6 +741,8 @@ export function downsampleLines(
   const out = new Int32Array(cols * rows).fill(EMPTY)
   const isLine = new Uint8Array(cols * rows)
   const darkN = new Float32Array(cols * rows)
+  // 칸마다 선 가운데 줄 픽셀 수
+  const rgN = new Float32Array(cols * rows)
   // 선 칸으로 정했어도 선이 아닐 때 쓸 색(어두운 픽셀을 뺀 최다 색), 없으면 EMPTY
   const lightPick = new Int32Array(cols * rows).fill(EMPTY)
   for (let r = 0; r < rows; r++) {
@@ -769,6 +771,7 @@ export function downsampleLines(
       }
       const ci = r * cols + c
       darkN[ci] = op ? dk / op : 0
+      rgN[ci] = rg
       if (op * 2 < tot) continue
       // 선 가운데 줄이 지나가면 선(어두운 픽셀이 많아도), 아니면서 어두운 픽셀이 많으면 넓은 어두운 면
       const line = dk > 0 && rg >= Math.max(1, rgFrac * cell)
@@ -791,6 +794,24 @@ export function downsampleLines(
       }
       out[ci] = v
     }
+  }
+  // 약한 선 칸 잇기: 선 가운데 줄이 조금(lineWeakFrac) 지나가고 어두운 픽셀도 있는 칸이 선 칸 바로 옆이면 선으로.
+  // 입 끝·갈고리처럼 칸 모서리를 스치며 휘는 짧은 선이 잘려 모양이 바뀌는 것을 막는다(한 번만, 바로 옆만)
+  if (lineColor >= 0) {
+    const add: number[] = []
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const i = r * cols + c
+      if (isLine[i] || out[i] === EMPTY || darkN[i] >= thickShare) continue
+      if (rgN[i] < Math.max(1, PIXEL_DEFAULTS.lineWeakFrac * cell) || darkN[i] < PIXEL_DEFAULTS.lineWeakDark) continue
+      // 선 칸 하나에만 붙은 칸(선이 이어지는 끝)만: 눈 테두리처럼 여러 선 칸에 붙은 칸은 덩어리를 키우므로 뺀다
+      let near = 0
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const rr = r + dr, cc = c + dc
+        if ((dr || dc) && rr >= 0 && cc >= 0 && rr < rows && cc < cols && isLine[rr * cols + cc]) near++
+      }
+      if (near === 1) add.push(i)
+    }
+    for (const i of add) { out[i] = lineColor; isLine[i] = 1 }
   }
   // 두 칸 굵기 선 가늘게: 2×2가 모두 선 칸인 곳에서 어두운 픽셀이 가장 적은 칸부터,
   // 빼도 주변 선이 끊기지 않으면(3×3 둘레의 선 칸이 한 덩어리) 선이 아닌 색으로 되돌린다.
@@ -1119,6 +1140,10 @@ export const PIXEL_DEFAULTS = {
   strokeMeasureL: 15,
   /** 굵은 선 가늘게 할 때 어두운 픽셀이 이 비율 미만인 칸만 뺀다 */
   lineThinMaxDark: 0.35,
+  /** 약한 선 칸: 선 가운데 줄 픽셀이 칸 크기의 이 비율 이상이고 */
+  lineWeakFrac: 0.15,
+  /** 어두운 픽셀이 이 비율 이상이며 선 칸 바로 옆이면 선으로 잇는다 */
+  lineWeakDark: 0.2,
   /** 칸 색은 칸 가운데 이 비율 영역에서 고른다 */
   innerFrac: 0.5,
   /** 이보다 가까운 색(ΔE00)끼리 합친다 */
