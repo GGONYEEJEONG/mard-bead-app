@@ -371,6 +371,21 @@ describe('normalizeDots', () => {
     expect(black(5, 10)).toBe(4) // 오른쪽 눈 2×2
     expect(out[3 * cols + 5]).not.toBe(0) // 작은 점은 지워짐
   })
+  it('분홍 볼 위의 짧은 빗금은 지워 볼을 분홍으로 남기고, 흰 바탕 위 짧은 선(입)은 남긴다', () => {
+    const w = 80, h = 40, data = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const cheek = (x - 20) ** 2 / 225 + (y - 20) ** 2 / 100 <= 1
+      data.set(cheek ? [248, 180, 195, 255] : [255, 255, 255, 255], (y * w + x) * 4)
+    }
+    // 볼 위 빗금 하나, 흰 바탕 위 같은 크기 선 하나(대각선 두께 2)
+    for (let t = 0; t < 12; t++) for (const [ox, oy] of [[14, 14], [54, 14]]) for (let k = 0; k < 2; k++) data.set([20, 20, 20, 255], ((oy + t) * w + ox + Math.floor(t / 2) + k) * 4)
+    const img = { width: w, height: h, data }
+    const cols = 8, rows = 4
+    const out = normalizeDots(img, downsampleLines(img, cols, rows, 30), cols, rows, 30)
+    const darkIn = (c0: number, c1: number) => { let n = 0; for (let r = 0; r < rows; r++) for (let c = c0; c < c1; c++) if (out[r * cols + c] === 0x141414) n++; return n }
+    expect(darkIn(0, 4)).toBe(0)
+    expect(darkIn(4, 8)).toBeGreaterThan(0)
+  })
   it('흰 반짝임이 든 큰 눈 두 개는 크기가 조금 달라도 같은 모양(귀퉁이 뺀 4×4 + 반짝임)이 된다', () => {
     const w = 120, h = 60, data = new Uint8ClampedArray(w * h * 4).fill(240)
     const eye = (cx: number, cy: number, r: number) => {

@@ -399,7 +399,7 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
   // 이어진 검은 덩어리 찾기(4방향)
   const label = new Int32Array(w * h).fill(-1)
   const stack: number[] = []
-  const dots: { x0: number; y0: number; x1: number; y1: number; area: number; sx: number; sy: number; sr: number; sg: number; sb: number; id: number; hole: number; hx: number; hy: number; hr: number; hg: number; hb: number; holes: number[] }[] = []
+  const dots: { x0: number; y0: number; x1: number; y1: number; area: number; sx: number; sy: number; sr: number; sg: number; sb: number; id: number; hole: number; hx: number; hy: number; hr: number; hg: number; hb: number; holes: number[]; erase?: boolean }[] = []
   let id = 0
   const maxSide = PIXEL_DEFAULTS.dotMaxCells * cell
   const maxSideHole = PIXEL_DEFAULTS.dotMaxCellsHole * cell
@@ -481,6 +481,23 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
       if ((!big || clean) && area + hole >= 0.6 * bw * bh)
         dots.push({ x0, y0, x1, y1, area, sx, sy, sr, sg, sb, id, hole, hx, hy, hr: rr, hg: gg, hb: bb, holes: shine })
     }
+    // 볼 빗금: 분홍 볼 위의 짧고 가는 선(길이 칸 dotHatchCells개 이하, 굵기 반 칸 이하)은 지워 볼을 분홍으로 남긴다.
+    // 선이 칸을 다 차지해 볼이 검은 칸 몇 개로 보이는 것을 막는다(입처럼 살구색·흰 바탕 위 선은 그대로)
+    if (Math.max(bw, bh) <= PIXEL_DEFAULTS.dotHatchCells * cell && area <= 0.5 * cell * Math.hypot(bw, bh) && !dots.some((d) => d.id === id)) {
+      const pad = Math.max(1, Math.round(0.4 * cell))
+      // 둘레의 밝은 픽셀 중 분홍(밝고 붉은 기 a* ≥ dotHatchA, 노랑보다 빨강 쪽)의 비율
+      let n = 0, pink = 0
+      for (let y = Math.max(0, y0 - pad); y <= Math.min(h - 1, y1 + pad); y++)
+        for (let x = Math.max(0, x0 - pad); x <= Math.min(w - 1, x1 + pad); x++) {
+          const k = y * w + x
+          if (dark[k] || data[k * 4 + 3] < OPAQUE_ALPHA) continue
+          const lab = rgbToLab([data[k * 4], data[k * 4 + 1], data[k * 4 + 2]])
+          n++
+          if (lab[0] >= 60 && lab[1] >= PIXEL_DEFAULTS.dotHatchA && lab[1] >= lab[2]) pink++
+        }
+      if (n && pink >= PIXEL_DEFAULTS.dotHatchShare * n)
+        dots.push({ x0, y0, x1, y1, area, sx, sy, sr, sg, sb, id, hole: 0, hx: 0, hy: 0, hr: 0, hg: 0, hb: 0, holes: [], erase: true })
+    }
     id++
   }
   if (!dots.length) return cells
@@ -490,10 +507,10 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
     const d = dots[di]
     // 크기가 비슷한 점(두 눈처럼, 지름 차 dotSameDiam 이내)은 평균 지름으로 같은 칸 수를 쓴다
     let sum = 0, cnt = 0
-    for (const e of diams) if (Math.abs(e - diams[di]) <= PIXEL_DEFAULTS.dotSameDiam * Math.max(e, diams[di])) { sum += e; cnt++ }
-    const diam = sum / cnt
+    dots.forEach((e, ei) => { if (!e.erase && Math.abs(diams[ei] - diams[di]) <= PIXEL_DEFAULTS.dotSameDiam * Math.max(diams[ei], diams[di])) { sum += diams[ei]; cnt++ } })
+    const diam = cnt ? sum / cnt : diams[di]
     // 칸의 dotMinCells배보다 작은 점(예: 눈 옆 작은 점)은 지운다: 1칸으로 키우면 눈과 붙어 짝짝이로 보인다
-    const s = diam < PIXEL_DEFAULTS.dotMinCells * cell ? 0 : Math.max(1, Math.round(diam / cell))
+    const s = d.erase || diam < PIXEL_DEFAULTS.dotMinCells * cell ? 0 : Math.max(1, Math.round(diam / cell))
     // 4칸 이상은 네 귀퉁이를 비워 동그랗게
     const inDot = (r: number, c: number) => {
       if (r < r0 || r >= r0 + s || c < c0 || c >= c0 + s) return false
@@ -1074,6 +1091,12 @@ export const PIXEL_DEFAULTS = {
   dotHoleCell: 0.3,
   /** 이 비율 안으로 지름이 비슷한 점은 같은 칸 수로 */
   dotSameDiam: 0.2,
+  /** 볼 빗금으로 볼 짧은 선의 최대 길이(칸 수) */
+  dotHatchCells: 2.6,
+  /** 볼 빗금 주변이 이만큼 붉어야(Lab a*) 분홍 볼로 본다 */
+  dotHatchA: 12,
+  /** 볼 빗금 둘레에서 분홍 픽셀이 이 비율 이상이면 볼로 본다 */
+  dotHatchShare: 0.35,
   /** 점 가장자리 번짐으로 보는 밝기 폭(darkL 위로) */
   dotEdgeL: 25,
   /** 다수결 정리에서 이보다 가까운 색만 바꾼다(윤곽선·눈 보호) */
