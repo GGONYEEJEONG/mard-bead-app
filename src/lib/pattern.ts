@@ -658,6 +658,8 @@ export function downsampleLines(
   const out = new Int32Array(cols * rows).fill(EMPTY)
   const isLine = new Uint8Array(cols * rows)
   const darkN = new Float32Array(cols * rows)
+  // 선 칸으로 정했어도 선이 아닐 때 쓸 색(어두운 픽셀을 뺀 최다 색), 없으면 EMPTY
+  const lightPick = new Int32Array(cols * rows).fill(EMPTY)
   for (let r = 0; r < rows; r++) {
     const y0 = Math.floor(r * ch), y1 = Math.max(y0 + 1, Math.floor((r + 1) * ch))
     for (let c = 0; c < cols; c++) {
@@ -689,6 +691,12 @@ export function downsampleLines(
       const line = dk > 0 && rg >= Math.max(1, rgFrac * cell)
       const thick = !line && dk >= thickShare * op
       const isDark = dk > 0 && (thick || line || hist.size === 0)
+      if (hist.size) {
+        let bk = -1, bn = -1
+        for (const [k, m] of hist) if (m > bn) { bn = m; bk = k }
+        const sp = sum.get(bk)!
+        lightPick[ci] = (Math.round(sp[0] / sp[3]) << 16) | (Math.round(sp[1] / sp[3]) << 8) | Math.round(sp[2] / sp[3])
+      }
       let pick: number[] | undefined
       if (isDark) { let bn = -1; for (const s of dh.values()) if (s[3] > bn) { bn = s[3]; pick = s } }
       else { let bk = -1, bn = -1; for (const [k, m] of hist) if (m > bn) { bn = m; bk = k }; pick = sum.get(bk) }
@@ -699,6 +707,58 @@ export function downsampleLines(
         if (lineLab && deltaE2000(rgbToLab(unpackRgb(v)), lineLab) < PIXEL_DEFAULTS.lineSnapDE) v = lineColor
       }
       out[ci] = v
+    }
+  }
+  // 두 칸 굵기 선 가늘게: 2×2가 모두 선 칸인 곳에서 어두운 픽셀이 가장 적은 칸부터,
+  // 빼도 주변 선이 끊기지 않으면(3×3 둘레의 선 칸이 한 덩어리) 선이 아닌 색으로 되돌린다.
+  // 작은 캐릭터에서 굵은 선이 눈·입 자리까지 덮는 것을 막는다
+  {
+    const L = (r: number, c: number) => r >= 0 && c >= 0 && r < rows && c < cols && isLine[r * cols + c] === 1
+    const ring = [[-1, -1], [-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1]]
+    const simple = (r: number, c: number) => {
+      const on = ring.map(([dr, dc]) => L(r + dr, c + dc))
+      // 둘레 선 칸끼리 8방향으로 이어진 덩어리 수
+      const seen = new Array(8).fill(false)
+      let comps = 0, cnt = 0
+      for (let k = 0; k < 8; k++) {
+        if (!on[k]) continue
+        cnt++
+        if (seen[k]) continue
+        comps++
+        const st = [k]; seen[k] = true
+        while (st.length) {
+          const a = st.pop()!
+          for (let b = 0; b < 8; b++) {
+            if (!on[b] || seen[b]) continue
+            if (Math.abs(ring[a][0] - ring[b][0]) <= 1 && Math.abs(ring[a][1] - ring[b][1]) <= 1) { seen[b] = true; st.push(b) }
+          }
+        }
+      }
+      return comps === 1 && cnt >= 2
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      const cand: number[] = []
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const i = r * cols + c
+        if (!isLine[i] || lightPick[i] === EMPTY) continue
+        let inBlock = false
+        for (const [a, b] of [[-1, -1], [-1, 0], [0, -1], [0, 0]]) if (L(r + a, c + b) && L(r + a + 1, c + b) && L(r + a, c + b + 1) && L(r + a + 1, c + b + 1)) inBlock = true
+        if (inBlock) cand.push(i)
+      }
+      if (!cand.length) break
+      cand.sort((a, b) => darkN[a] - darkN[b])
+      let changed = 0
+      for (const i of cand) {
+        const r = Math.floor(i / cols), c = i % cols
+        if (darkN[i] >= PIXEL_DEFAULTS.lineThinMaxDark) continue
+        let still = false
+        for (const [a, b] of [[-1, -1], [-1, 0], [0, -1], [0, 0]]) if (L(r + a, c + b) && L(r + a + 1, c + b) && L(r + a, c + b + 1) && L(r + a + 1, c + b + 1)) still = true
+        if (!still || !simple(r, c)) continue
+        isLine[i] = 0
+        out[i] = lightPick[i]
+        changed++
+      }
+      if (!changed) break
     }
   }
   // 대각선으로만 이어진 선 칸 사이를 1칸 메운다: 비즈는 모서리끼리 닿으면 점선처럼 보이고 다려도 약하다
@@ -972,6 +1032,8 @@ export const PIXEL_DEFAULTS = {
   lineMaxHalfWidth: 0.75,
   /** 선 색 맞추기: 대표 선 색과 이보다 가까운(ΔE00) 선 칸은 대표 선 색으로 */
   lineSnapDE: 15,
+  /** 굵은 선 가늘게 할 때 어두운 픽셀이 이 비율 미만인 칸만 뺀다 */
+  lineThinMaxDark: 0.35,
   /** 칸 색은 칸 가운데 이 비율 영역에서 고른다 */
   innerFrac: 0.5,
   /** 이보다 가까운 색(ΔE00)끼리 합친다 */

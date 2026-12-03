@@ -411,6 +411,19 @@ describe('선 살리기', () => {
     for (let i = 0; i < w * h; i++) data.set(bg, i * 4)
     return { width: w, height: h, data }
   }
+  it('칸 경계에 걸친 가는 선이 두 칸 굵기가 되면 한 칸 굵기로 줄인다(끊기지 않게)', () => {
+    const img = canvas(48, 48, [250, 240, 210, 255])
+    for (let y = 6; y < 10; y++) for (let x = 0; x < 48; x++) img.data.set([0, 0, 0, 255], (y * 48 + x) * 4)
+    const cols = 6, rows = 6
+    const out = downsampleLines(img, cols, rows, 30)
+    const dark = (r: number, c: number) => out[r * cols + c] === 0
+    let n = 0
+    for (let c = 0; c < cols; c++) {
+      expect(dark(0, c) || dark(1, c)).toBe(true) // 칸마다 선이 이어짐
+      n += (dark(0, c) ? 1 : 0) + (dark(1, c) ? 1 : 0)
+    }
+    expect(n).toBeLessThan(2 * cols)
+  })
   it('pickDarkL: 검은 선 그림은 기본값, 짙은 갈색 선 그림은 그 갈색까지', () => {
     const black = canvas(40, 40, [250, 240, 210, 255])
     for (let x = 0; x < 40; x++) black.data.set([0, 0, 0, 255], (20 * 40 + x) * 4)
