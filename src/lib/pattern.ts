@@ -379,7 +379,10 @@ export function downsampleDominant(
  * 2×2가 되기도 해 두 눈이 짝짝이가 된다. 점마다 지름에 맞는 정사각형(s×s칸)을 점 가운데에 다시 그리고,
  * 점이 걸쳐 칠했던 나머지 칸은 점을 뺀 색으로 되돌린다.
  */
-export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number = PIXEL_DEFAULTS.darkL, shineOut?: Set<number>): Int32Array {
+/** 칸에 놓은 눈(점) 자리: 왼쪽 위 칸과 한 변 칸 수 */
+export interface EyeBox { r0: number; c0: number; s: number }
+
+export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number = PIXEL_DEFAULTS.darkL, shineOut?: Set<number>, eyesOut?: EyeBox[]): Int32Array {
   const { width: w, height: h, data } = img
   const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
   // 1 = 선·점(L < darkL), 2 = 그 가장자리 번짐(L < darkL + dotEdgeL)
@@ -632,6 +635,7 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
         out[i] = best
       }
     for (let r = r0; r < r0 + s; r++) for (let c = c0; c < c0 + s; c++) if (inDot(r, c)) out[r * cols + c] = color
+    if (s > 0) eyesOut?.push({ r0, c0, s })
     // 눈 둘레 띄우기: 눈 바로 옆 칸이 다른 선(머리카락 끝 등)으로 어두워졌어도 그 선 픽셀이 칸의 dotRingShare 미만이면
     // 바탕색으로 되돌려 눈이 선에 붙어 묻히지 않게 한다(작은 크기에서 눈이 머리 선에 붙어 사라지거나 위치가 틀어 보이던 문제)
     if (s > 0) for (let r = r0 - 1; r <= r0 + s; r++) for (let c = c0 - 1; c <= c0 + s; c++) {

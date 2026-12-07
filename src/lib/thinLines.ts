@@ -7,7 +7,7 @@
  * 큰 윤곽선(몸 테두리·머리카락)은 크기 제한으로 건드리지 않는다. 동그란 점(눈)은 normalizeDots가 맡는다.
  */
 import { rgbToLab } from './color'
-import { EMPTY, OPAQUE_ALPHA, PIXEL_DEFAULTS, unpackRgb, type RgbaImage } from './pattern'
+import { EMPTY, OPAQUE_ALPHA, PIXEL_DEFAULTS, unpackRgb, type EyeBox, type RgbaImage } from './pattern'
 
 export const THIN_LINE = {
   /** 이 칸 수(긴 쪽)보다 긴 선은 다시 그리지 않는다(윤곽선·머리카락) */
@@ -34,7 +34,9 @@ export const THIN_LINE = {
  * protect를 주면 다시 그린 선 칸은 선 색과 거의 같은(파랑 1 차이) 표시 색으로 칠하고 그 색을 protect에 넣는다.
  * 도안 만들기에서 외톨이 정리가 모서리로만 이어진 1칸 선을 지우지 않게 지키는 용도(같은 비즈로 맞춰진다)
  */
-export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number, protect?: Set<number>): Int32Array {
+export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number, protect?: Set<number>,
+  opt: { eyes?: readonly EyeBox[]; joinCorners?: boolean } = {},
+): Int32Array {
   const { width: w, height: h, data } = img
   const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
   const dark = new Uint8Array(w * h)
@@ -302,6 +304,66 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       M.free = true
       shifted.add(mi)
       break
+    }
+  }
+  // 키링은 모서리로만 닿은 선 칸 사이를 1칸 메운다(모서리로만 닿은 비즈는 다려도 약하다)
+  if (opt.joinCorners) for (const it of items) {
+    const cov = new Map<number, number>()
+    for (const i of it.px) { const x = i % w, y = (i - x) / w; const k = Math.min(rows - 1, Math.floor(y / ch)) * cols + Math.min(cols - 1, Math.floor(x / cw)); cov.set(k, (cov.get(k) ?? 0) + 1) }
+    const add: number[] = []
+    for (const a of it.pick) {
+      const r = Math.floor(a / cols), c = a % cols
+      for (const dc of [-1, 1]) {
+        const rr = r + 1, cc = c + dc
+        if (rr >= rows || cc < 0 || cc >= cols || !it.pick.has(rr * cols + cc)) continue
+        const p1 = r * cols + cc, p2 = rr * cols + c
+        if (it.pick.has(p1) || it.pick.has(p2) || add.includes(p1) || add.includes(p2)) continue
+        add.push((cov.get(p1) ?? 0) >= (cov.get(p2) ?? 0) ? p1 : p2)
+      }
+    }
+    for (const k of add) it.pick.add(k)
+  }
+  // 눈·코·입 나누기: 눈(점) 두 개가 있으면 그 사이 아래의 선은 입, 위의 선은 눈썹으로 본다.
+  // 입·눈썹이 눈과 변으로 맞닿으면 띄운다(붙으면 눈과 입이 한 덩어리로 보인다): 먼저 눈에서 먼 쪽으로 1칸 옮기고, 안 되면 닿는 칸만 뺀다
+  const eyes = opt.eyes ?? []
+  if (eyes.length >= 2) {
+    const eyeCells = new Set<number>()
+    for (const e of eyes) for (let r = e.r0; r < e.r0 + e.s; r++) for (let c = e.c0; c < e.c0 + e.s; c++) eyeCells.add(r * cols + c)
+    const nearEye = (k: number) => {
+      const r = Math.floor(k / cols), c = k % cols
+      // 변으로 맞닿을 때만(모서리로 스치는 정도는 떨어져 보인다)
+      for (const [dr, dc] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) if (c + dc >= 0 && c + dc < cols && eyeCells.has((r + dr) * cols + c + dc)) return true
+      return false
+    }
+    const ecx = (e: EyeBox) => e.c0 + e.s / 2, ecy = (e: EyeBox) => e.r0 + e.s / 2
+    for (const it of items) {
+      if (![...it.pick].some(nearEye)) continue
+      const cx = (it.x0 + it.x1 + 1) / 2 / cw, cy = (it.y0 + it.y1 + 1) / 2 / ch
+      // 이 선 양옆에 눈이 하나씩 있는지(얼굴 안쪽 선), 눈보다 아래(입)인지 위(눈썹)인지
+      const left = eyes.filter((e) => ecx(e) < cx), right = eyes.filter((e) => ecx(e) > cx)
+      const between = left.length > 0 && right.length > 0
+      const eyeY = eyes.reduce((t, e) => t + ecy(e), 0) / eyes.length
+      const dirs: Array<[number, number]> = between ? [[cy >= eyeY ? 1 : -1, 0]] : [[cy >= eyeY ? 1 : -1, 0], [0, left.length ? 1 : -1]]
+      let done = false
+      for (const [dr, dc] of dirs) {
+        for (let step = 1; step <= 1 && !done; step++) {
+          const moved = new Set<number>()
+          let ok = true
+          for (const k of it.pick) {
+            const r = Math.floor(k / cols) + dr * step, c = (k % cols) + dc * step
+            if (r < 0 || c < 0 || r >= rows || c >= cols || out[r * cols + c] === EMPTY) { ok = false; break }
+            moved.add(r * cols + c)
+          }
+          if (!ok || [...moved].some(nearEye) || items.some((t) => t !== it && touch(t.pick, moved))) continue
+          it.pick = moved
+          done = true
+        }
+        if (done) break
+      }
+      if (!done) {
+        const keep = [...it.pick].filter((k) => !nearEye(k))
+        if (keep.length >= 2) it.pick = new Set(keep)
+      }
     }
   }
   if ((globalThis as { DBG?: boolean }).DBG) console.log(JSON.stringify(items.map((t) => ({ x0: t.x0, y0: t.y0, own: t.own.map((i) => [Math.floor(i / cols), i % cols]), pick: [...t.pick].map((i) => [Math.floor(i / cols), i % cols]) }))), JSON.stringify(pairs))

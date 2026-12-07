@@ -3,6 +3,7 @@
  * 결과의 색은 전체 팔레트(colors) 위치로 맞춰 돌려준다.
  */
 import { redrawThinLines } from './thinLines'
+import type { EyeBox } from './pattern'
 import { deltaE2000, toLabPalette, type LabColor, type Rgb } from './color'
 import { finishKeyring } from './keyring'
 import {
@@ -130,9 +131,10 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   let sampled = opts.sampling === 'dominant' ? downsampleLines(src, gc, gr, darkL) : downsample(src, gc, gr)
   // 눈·점은 크기를 고르게(두 눈 짝짝이 방지)
   const shine = new Set<number>()
-  if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr, darkL, shine)
+  const eyes: EyeBox[] = []
+  if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr, darkL, shine, eyes)
   // 짧고 가는 선(입·감은 눈·움직임 선)은 1칸 굵기로 다시 그리고, 그 칸은 외톨이 정리에서 지킨다
-  if (opts.sampling === 'dominant') sampled = redrawThinLines(src, sampled, gc, gr, darkL, shine)
+  if (opts.sampling === 'dominant') sampled = redrawThinLines(src, sampled, gc, gr, darkL, shine, { eyes, joinCorners: !!kr })
   // 가장자리 빈 줄은 잘라 낸다(그림이 절반 미만인 가장자리 칸)
   const trimmed = trimEmptyCells(sampled, gc, gr)
   let cells = trimmed.cells
