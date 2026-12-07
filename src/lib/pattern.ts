@@ -600,10 +600,29 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
         cnt.set(r * cols + c, (cnt.get(r * cols + c) ?? 0) + 1)
       }
       const sub = (bw / s) * (bh / s)
-      const ranked = [...cnt].sort((a, b) => b[1] - a[1])
-      ranked.forEach(([i, n], j) => {
-        if (j === 0 || (s >= 4 && j === 1 && n >= PIXEL_DEFAULTS.dotHoleCell * sub)) out[i] = hcolor
-      })
+      if (s === 3 || s === 4) {
+        // 작은 눈은 반짝임 1칸을 정가운데가 아니라 원본 반짝임이 치우친 쪽 가장자리에(가운데면 위·왼쪽).
+        // 가운데에 두면 3칸 눈은 네모 테, 4칸 눈은 가로 흰 줄처럼 보인다
+        let sx = 0, sy = 0
+        for (const k of d.holes) { const x = k % w; sx += x; sy += (k - x) / w }
+        const ex = (d.sx + d.hx) / (d.area + d.hole), ey = (d.sy + d.hy) / (d.area + d.hole)
+        const vx = (sx / nh - ex) / bw + EYE_SHINE.biasX, vy = (sy / nh - ey) / bh + EYE_SHINE.biasY
+        const cand: Array<[number, number]> =
+          s === 4 ? [[1, 1], [1, 2], [2, 1], [2, 2]]
+            : EYE_SHINE.small3 === 'corner' ? [[0, 0], [0, 2], [2, 0], [2, 2]] : [[0, 1], [1, 0], [1, 2], [2, 1]]
+        let best = cand[0], bs = -Infinity
+        for (const [dr, dc] of cand) {
+          const ox = dc - (s - 1) / 2, oy = dr - (s - 1) / 2
+          const sc = ox * vx + oy * vy
+          if (sc > bs + 1e-9) { bs = sc; best = [dr, dc] }
+        }
+        out[(r0 + best[0]) * cols + c0 + best[1]] = hcolor
+      } else {
+        const ranked = [...cnt].sort((a, b) => b[1] - a[1])
+        ranked.forEach(([i, n], j) => {
+          if (j === 0 || (s >= 5 && j === 1 && n >= PIXEL_DEFAULTS.dotHoleCell * sub)) out[i] = hcolor
+        })
+      }
     }
   }
   return out
@@ -1116,6 +1135,9 @@ export function reduceColors(idx: Int16Array, palette: readonly LabColor[], maxC
   for (let i = 0; i < idx.length; i++) out[i] = idx[i] === EMPTY ? EMPTY : remap[idx[i]]
   return out
 }
+
+/** 작은 눈(3·4칸) 반짝임 자리: 원본 반짝임 방향 + 치우침(가운데 반짝임은 위·왼쪽으로). small3 = 3칸 눈에서 변 가운데(edge)/모서리(corner) */
+export const EYE_SHINE: { small3: 'edge' | 'corner'; biasX: number; biasY: number } = { small3: 'corner', biasX: -0.05, biasY: -0.08 }
 
 /** 픽셀 정리 설정값(시험 그림 52칸 비교로 정함, 2026-12-02) */
 export const PIXEL_DEFAULTS = {
