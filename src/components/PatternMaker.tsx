@@ -56,6 +56,8 @@ interface Made {
   fit: boolean
   purpose: Purpose
   originalUrl: string
+  /** 만들 때의 설정(바뀌었는지 비교용) */
+  key: string
 }
 
 type Which = 'mine' | 'recommended'
@@ -209,10 +211,22 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [cols, rows] = gridSize(Math.max(1, crop.w), Math.max(1, crop.h), longSide)
   const boards = boardsNeeded(cols, rows, boardCells)
 
-  const make = async () => {
+  /** 도안에 영향을 주는 설정 전부. 바뀌면(이미 한 번 만든 뒤라면) 바로 다시 만든다 */
+  const settingsKey = JSON.stringify([
+    crop, purpose, keyring ? [keyLong, border, borderCode, hook] : [longSide, sizeKey, boardCells, fillBoard],
+    maxColors, cleanLone, removeBg, removeRim, bgTol, sampling, outlineCode, shade,
+  ])
+  const busyRef = useRef(false)
+  const againRef = useRef(false)
+
+  const make = async (auto = false) => {
     if (!source) return
+    // 만드는 중에 설정이 또 바뀌면 끝난 뒤 한 번 더 만든다
+    if (busyRef.current) { againRef.current = true; return }
+    busyRef.current = true
     setBusy(true)
     setError('')
+    const key = settingsKey
     try {
       const pixels = cropPixels(source.canvas, crop)
       const options: PatternOptions = keyring
@@ -241,21 +255,40 @@ export function PatternMaker({ active }: { active: boolean }) {
           fit: !keyring && sizeKey === 'fit',
           purpose,
           originalUrl: blob ? URL.createObjectURL(blob) : '',
+          key,
         }
       })
       setPick(null)
       setPicking(false)
       setPickMsg('')
-      setWhich(result.mine ? 'mine' : 'recommended')
-      setShowOriginal(false)
-      setScreen('result')
-      topRef.current?.scrollIntoView({ block: 'start' })
+      if (!result.mine) setWhich('recommended')
+      else if (!auto) setWhich('mine')
+      if (!auto) {
+        setShowOriginal(false)
+        setScreen('result')
+        topRef.current?.scrollIntoView({ block: 'start' })
+      }
     } catch (e) {
       setError(`도안을 만들지 못했어요. ${(e as Error).message}`)
     } finally {
+      busyRef.current = false
       setBusy(false)
+      if (againRef.current) {
+        againRef.current = false
+        setRetry((n) => n + 1)
+      }
     }
   }
+  const [retry, setRetry] = useState(0)
+  const makeRef = useRef(make)
+  useEffect(() => { makeRef.current = make })
+  // 한 번 만든 뒤에는 설정을 누르면 바로 다시 만든다(끄는 슬라이더·숫자 입력은 잠깐 멈춘 뒤)
+  const madeKey = made?.key
+  useEffect(() => {
+    if (!madeKey || madeKey === settingsKey) return
+    const t = setTimeout(() => void makeRef.current(true), AUTO_DELAY_MS)
+    return () => clearTimeout(t)
+  }, [settingsKey, madeKey, retry])
 
   const rawView = made ? (which === 'mine' && made.result.mine ? made.result.mine : made.result.recommended) : null
   // 고리 자리를 직접 골랐으면 그 자리에 구멍(두 도안 모두 같은 자리)
@@ -359,7 +392,7 @@ export function PatternMaker({ active }: { active: boolean }) {
 
   const hasResult = !!made && !!view && !!summary
   const r = made?.result
-  const makeLabel = busy ? '만드는 중…' : made ? '이 설정으로 다시 만들기' : '도안 만들기'
+  const upToDate = !!made && made.key === settingsKey
 
   const settings = source && (
     <>
@@ -578,11 +611,20 @@ export function PatternMaker({ active }: { active: boolean }) {
         </section>
 
       {error && <p className="notice">{error}</p>}
-      <div className="make-bar">
-        <button type="button" className="btn primary wide" onClick={() => make()} disabled={busy}>
-          {wide ? makeLabel : busy ? '만드는 중…' : '도안 만들기'}
-        </button>
-      </div>
+      {/* 한 번 만든 뒤에는 설정을 누르면 바로 바뀌므로, 넓은 화면에선 버튼이 필요 없다 */}
+      {!(wide && made) && (
+        <div className="make-bar">
+          {upToDate && !busy ? (
+            <button type="button" className="btn primary wide" onClick={() => { setScreen('result'); topRef.current?.scrollIntoView({ block: 'start' }) }}>
+              도안 보기
+            </button>
+          ) : (
+            <button type="button" className="btn primary wide" onClick={() => make()} disabled={busy}>
+              {busy ? '만드는 중…' : '도안 만들기'}
+            </button>
+          )}
+        </div>
+      )}
     </>
   )
 
@@ -801,6 +843,9 @@ export function PatternMaker({ active }: { active: boolean }) {
     </div>
   )
 }
+
+/** 설정을 바꾼 뒤 다시 만들기까지 기다리는 시간(슬라이더를 끄는 동안 계속 만들지 않게) */
+const AUTO_DELAY_MS = 300
 
 const WIDE_QUERY = '(min-width: 900px)'
 
