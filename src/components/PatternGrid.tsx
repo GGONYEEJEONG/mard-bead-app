@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { drawCodes, drawPattern, patternCanvasSize, pickCellPx, type DrawColor } from '../lib/drawPattern'
+import { drawCodes, drawPattern, marginPx, patternCanvasSize, pickCellPx, type DrawColor } from '../lib/drawPattern'
 
 interface Props {
   cols: number
@@ -10,6 +10,8 @@ interface Props {
   inset?: number
   missing?: (i: number) => boolean
   hole?: { row: number; col: number } | null
+  /** 있으면 칸을 짧게 눌렀을 때(끌지 않고) 그 칸(행, 열)을 알려 준다 */
+  onCellTap?: (row: number, col: number) => void
   /** 원본 비교용 사진(있으면 '원본' 상태일 때 같은 자리에 보여 줌) */
   original?: string
   showOriginal: boolean
@@ -24,9 +26,11 @@ interface View {
 const MAX_SCALE_FACTOR = 12
 /** 화면에서 한 칸이 이 크기(px) 이상일 때만 색번호를 보여 준다 */
 const CODE_MIN_PX = 16
+/** 이만큼(px) 안에서 떼면 '누르기'로 본다 */
+const TAP_SLOP = 6
 
 /** 도안 격자: 두 손가락 확대·한 손가락 이동, 마우스 휠 확대. 확대하면 칸의 색번호가 읽힌다. */
-export function PatternGrid({ cols, rows, cells, colors, boardCells, inset = 0, missing, hole, original, showOriginal }: Props) {
+export function PatternGrid({ cols, rows, cells, colors, boardCells, inset = 0, missing, hole, onCellTap, original, showOriginal }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const codesRef = useRef<HTMLCanvasElement>(null)
@@ -76,9 +80,12 @@ export function PatternGrid({ cols, rows, cells, colors, boardCells, inset = 0, 
     return { x: e.clientX - b.left, y: e.clientY - b.top }
   }
 
+  const tap = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const onDown = (e: React.PointerEvent) => {
     e.currentTarget.setPointerCapture(e.pointerId)
-    pointers.current.set(e.pointerId, local(e))
+    const p0 = local(e)
+    pointers.current.set(e.pointerId, p0)
+    tap.current = pointers.current.size === 1 ? { ...p0, moved: false } : null
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()]
       pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, view }
@@ -89,6 +96,7 @@ export function PatternGrid({ cols, rows, cells, colors, boardCells, inset = 0, 
     if (!prev) return
     const cur = local(e)
     pointers.current.set(e.pointerId, cur)
+    if (tap.current && Math.hypot(cur.x - tap.current.x, cur.y - tap.current.y) > TAP_SLOP) tap.current.moved = true
     if (pointers.current.size >= 2 && pinch.current) {
       const [a, b] = [...pointers.current.values()]
       const p = pinch.current
@@ -101,6 +109,15 @@ export function PatternGrid({ cols, rows, cells, colors, boardCells, inset = 0, 
     }
   }
   const onUp = (e: React.PointerEvent) => {
+    const t = tap.current
+    if (t && !t.moved && onCellTap && e.type === 'pointerup' && pointers.current.size === 1) {
+      // 화면 좌표 → 캔버스 좌표 → 칸
+      const m = marginPx(cellPx)
+      const c = Math.floor(((t.x - view.tx) / view.scale - m) / cellPx)
+      const r = Math.floor(((t.y - view.ty) / view.scale - m) / cellPx)
+      if (r >= 0 && c >= 0 && r < rows && c < cols) onCellTap(r, c)
+    }
+    tap.current = null
     pointers.current.delete(e.pointerId)
     pinch.current = null
   }
