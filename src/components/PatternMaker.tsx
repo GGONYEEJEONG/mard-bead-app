@@ -511,7 +511,7 @@ export function PatternMaker({ active }: { active: boolean }) {
           )}
           <div className="field-row">
             <label className="field border-pick">
-              윤곽선 색
+              <span style={{ whiteSpace: 'nowrap' }}>윤곽선 색</span>
               {outlineCode && <span className="swatch" style={{ background: palette.colors.find((c) => c.code === outlineCode)?.hex }} aria-hidden="true" />}
               <select value={outlineCode} onChange={(e) => setOutlineCode(e.target.value)} aria-label="윤곽선 색">
                 <option value="">원본대로</option>
