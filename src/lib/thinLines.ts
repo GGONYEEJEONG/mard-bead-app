@@ -20,6 +20,10 @@ export const THIN_LINE = {
   otherShare: 0.15,
   /** 선을 가로지르는 토막이 선 굵기의 이 배수 이하일 때만 칸을 고른다(선을 따라 길게 잘린 토막은 뺀다) */
   runCut: 1.6,
+  /** 이 칸 수(가로) 이하인 입만 특징을 살려 다시 그린다 */
+  mouthMaxCells: 5.5,
+  /** 입 윗선의 오르내림을 셀 때 이만큼(칸 높이 대비) 넘게 움직여야 꺾임으로 본다 */
+  mouthTurn: 0.25,
   /** 도안 긴 변이 이 칸 수 이상이면 볼 빗금을 1칸 선으로 남긴다 */
   hatchKeep: 40,
   /** 이 칸 수 이상 긴 선은 적어도 2칸 */
@@ -36,8 +40,66 @@ export const THIN_LINE = {
  * protect를 주면 다시 그린 선 칸은 선 색과 거의 같은(파랑 1 차이) 표시 색으로 칠하고 그 색을 protect에 넣는다.
  * 도안 만들기에서 외톨이 정리가 모서리로만 이어진 1칸 선을 지우지 않게 지키는 용도(같은 비즈로 맞춰진다)
  */
+/**
+ * 입 윗선(열마다 가장 위 선 픽셀)의 오르내림으로 끝·볼록(위)과 골(아래)을 찾아
+ * 위 칸 줄에 끝·볼록, 그 아래 줄에 골을 두는 ω/v 픽셀 모양을 만든다. 오르내림이 없으면(가로선) null
+ */
+function mouthShape(px: number[], x0: number, x1: number, w: number, cw: number, ch: number, cols: number, rows: number):
+  { cells: Set<number>; valleyRow: number } | null {
+  const n = x1 - x0 + 1
+  const top = new Array<number>(n).fill(Infinity)
+  for (const i of px) { const x = i % w, y = (i - x) / w; if (y < top[x - x0]) top[x - x0] = y }
+  const k = Math.max(1, Math.round(Math.min(cw, ch) / 4))
+  const sm = top.map((_, i) => {
+    let t = 0, c = 0
+    for (let j = Math.max(0, i - k); j <= Math.min(n - 1, i + k); j++) if (top[j] < Infinity) { t += top[j]; c++ }
+    return c ? t / c : Infinity
+  })
+  // 지그재그(문턱 이상 움직여야 꺾임)로 위(작은 y)·아래 꺾임점 찾기
+  const p = THIN_LINE.mouthTurn * ch
+  const ext: Array<{ i: number; up: boolean }> = []
+  let mode: 0 | 1 | -1 = 0 // 1 = 위로 가는 중(작아지는 y), -1 = 아래로
+  let ci = 0
+  for (let i = 1; i < n; i++) {
+    if (mode === 0) {
+      if (sm[i] < sm[ci] - p) { ext.push({ i: ci, up: false }); mode = 1; ci = i }
+      else if (sm[i] > sm[ci] + p) { ext.push({ i: ci, up: true }); mode = -1; ci = i }
+      else if ((sm[0] <= sm[ci] && sm[i] < sm[ci]) || (sm[0] > sm[ci] && sm[i] > sm[ci])) { /* 아직 방향 없음 */ }
+      continue
+    }
+    if (mode === 1) {
+      if (sm[i] < sm[ci]) ci = i
+      else if (sm[i] > sm[ci] + p) { ext.push({ i: ci, up: true }); mode = -1; ci = i }
+    } else {
+      if (sm[i] > sm[ci]) ci = i
+      else if (sm[i] < sm[ci] - p) { ext.push({ i: ci, up: false }); mode = 1; ci = i }
+    }
+  }
+  if (mode !== 0) ext.push({ i: mode === 1 ? ci : ci, up: mode === 1 })
+  const ups = ext.filter((e) => e.up), downs = ext.filter((e) => !e.up)
+  if (ups.length < 2 || downs.length < 1) return null
+  const sw = 0.5 * Math.min(cw, ch)
+  const upY = ups.reduce((t, e) => t + sm[e.i], 0) / ups.length + sw
+  const peakRow = Math.min(rows - 2, Math.floor(upY / ch))
+  const valleyRow = peakRow + 1
+  const cells = new Set<number>()
+  let prevCol = -1, prevRow = -1
+  for (const e of ext) {
+    let c = Math.min(cols - 1, Math.floor((x0 + e.i + 0.5) / cw))
+    if (c <= prevCol) c = Math.min(cols - 1, prevCol + 1)
+    const r = e.up ? peakRow : valleyRow
+    // 사이가 벌어지면 골 줄로 메운다(‿ 모양 바닥)
+    if (prevCol >= 0) for (let cc = prevCol + 1; cc < c; cc++) cells.add(valleyRow * cols + cc)
+    cells.add(r * cols + c)
+    prevCol = c
+    prevRow = r
+  }
+  void prevRow
+  return { cells, valleyRow }
+}
+
 export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number, protect?: Set<number>,
-  opt: { eyes?: readonly EyeBox[]; joinCorners?: boolean } = {},
+  opt: { eyes?: readonly EyeBox[]; joinCorners?: boolean; redrawMouth?: boolean } = {},
 ): Int32Array {
   const { width: w, height: h, data } = img
   const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
@@ -349,6 +411,30 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       return false
     }
     const ecx = (e: EyeBox) => e.c0 + e.s / 2, ecy = (e: EyeBox) => e.r0 + e.s / 2
+    // 작은 입은 특징(위로 올라간 끝·가운데 볼록·꼬리)을 살려 픽셀아트로 다시 그린다
+    // (키링처럼 작은 도안에서만. 52칸 합격본은 원래 선을 그대로 둔다)
+    if (opt.redrawMouth) for (const it of items) {
+      const cx = (it.x0 + it.x1 + 1) / 2 / cw, cy = (it.y0 + it.y1 + 1) / 2 / ch
+      const between = eyes.some((e) => ecx(e) < cx) && eyes.some((e) => ecx(e) > cx)
+      const eyeY = eyes.reduce((t, e) => t + ecy(e), 0) / eyes.length
+      if (!between || cy < eyeY || (it.x1 - it.x0 + 1) / cw > THIN_LINE.mouthMaxCells) continue
+      const m = mouthShape(it.px, it.x0, it.x1, w, cw, ch, cols, rows)
+      if (!m) continue
+      // 꼬리: 원래 고른 칸 중 ω 아래 줄보다 아래 칸
+      const tail = [...it.pick].filter((k) => Math.floor(k / cols) > m.valleyRow)
+      const next = new Set(m.cells)
+      for (const k of tail) next.add(k)
+      if (tail.length) {
+        // 꼬리 맨 윗칸이 ω와 떨어져 있으면 세로로 잇는다
+        const topT = tail.reduce((a, b) => (Math.floor(b / cols) < Math.floor(a / cols) ? b : a))
+        const tc = topT % cols
+        for (let r = m.valleyRow + 1; r < Math.floor(topT / cols); r++) next.add(r * cols + tc)
+        const linked = [...m.cells].some((k) => Math.abs(Math.floor(k / cols) - Math.floor(topT / cols)) <= 1 && Math.abs((k % cols) - tc) <= 1)
+          || Math.floor(topT / cols) > m.valleyRow + 1
+        if (!linked) next.add((m.valleyRow + 1) * cols + tc)
+      }
+      it.pick = next
+    }
     for (const it of items) {
       if (![...it.pick].some(nearEye)) continue
       const cx = (it.x0 + it.x1 + 1) / 2 / cw, cy = (it.y0 + it.y1 + 1) / 2 / ch
