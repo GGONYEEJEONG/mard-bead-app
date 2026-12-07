@@ -379,7 +379,7 @@ export function downsampleDominant(
  * 2×2가 되기도 해 두 눈이 짝짝이가 된다. 점마다 지름에 맞는 정사각형(s×s칸)을 점 가운데에 다시 그리고,
  * 점이 걸쳐 칠했던 나머지 칸은 점을 뺀 색으로 되돌린다.
  */
-export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number = PIXEL_DEFAULTS.darkL): Int32Array {
+export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number = PIXEL_DEFAULTS.darkL, shineOut?: Set<number>): Int32Array {
   const { width: w, height: h, data } = img
   const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
   // 1 = 선·점(L < darkL), 2 = 그 가장자리 번짐(L < darkL + dotEdgeL)
@@ -553,8 +553,48 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
       return !(er && ec)
     }
     const cx = (d.sx + d.hx) / (d.area + d.hole) / cw, cy = (d.sy + d.hy) / (d.area + d.hole) / ch
-    const c0 = s ? Math.min(cols - s, Math.max(0, Math.round(cx - s / 2))) : -1
-    const r0 = s ? Math.min(rows - s, Math.max(0, Math.round(cy - s / 2))) : -1
+    let c0 = s ? Math.min(cols - s, Math.max(0, Math.round(cx - s / 2))) : -1
+    let r0 = s ? Math.min(rows - s, Math.max(0, Math.round(cy - s / 2))) : -1
+    // 작은 눈(3칸 이하)이 한쪽에서만 다른 선(머리카락 끝 등)에 맞닿으면 반대쪽으로 1칸 옮긴다.
+    // 원본에서는 눈과 선 사이에 살이 보이는데, 칸으로 줄이면 붙어서 눈이 선에 묻히거나 위치가 틀어 보인다
+    if (s > 0 && s <= 3) {
+      const otherDark = (r: number, c: number) => {
+        if (r < 0 || c < 0 || r >= rows || c >= cols) return false
+        const v = out[r * cols + c]
+        if (v === EMPTY || rgbToLab(unpackRgb(v))[0] >= darkL + PIXEL_DEFAULTS.dotEdgeL) return false
+        const y0 = Math.floor(r * ch), y1 = Math.min(h, Math.floor((r + 1) * ch)), x0 = Math.floor(c * cw), x1 = Math.min(w, Math.floor((c + 1) * cw))
+        let tot = 0, other = 0
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const k = y * w + x; tot++; if (dark[k] === 1 && label[k] !== d.id) other++ }
+        return other >= PIXEL_DEFAULTS.dotRingShare * tot
+      }
+      const light = (r: number, c: number) => {
+        if (r < 0 || c < 0 || r >= rows || c >= cols) return false
+        const v = out[r * cols + c]
+        if (v === EMPTY || rgbToLab(unpackRgb(v))[0] < darkL + PIXEL_DEFAULTS.dotEdgeL) return false
+        // 원본에서도 그 칸이 점(눈) 밖의 밝은 곳이어야 옮긴다
+        return true
+      }
+      const side = (dr: number, dc: number) => {
+        for (let k = -1; k <= s; k++) if (dr ? otherDark(dr < 0 ? r0 - 1 : r0 + s, c0 + k) : otherDark(r0 + k, dc < 0 ? c0 - 1 : c0 + s)) return true
+        return false
+      }
+      const top = side(-1, 0), bottom = side(1, 0), left = side(0, -1), right = side(0, 1)
+      const tryMove = (dr: number, dc: number) => {
+        // 새로 들어갈 줄과 그 너머 둘레가 밝아야 한다
+        for (let k = 0; k < s; k++) {
+          const [r, c] = dr ? [dr > 0 ? r0 + s : r0 - 1, c0 + k] : [r0 + k, dc > 0 ? c0 + s : c0 - 1]
+          if (!light(r, c)) return false
+        }
+        for (let k = -1; k <= s; k++) {
+          const [r, c] = dr ? [dr > 0 ? r0 + s + 1 : r0 - 2, c0 + k] : [r0 + k, dc > 0 ? c0 + s + 1 : c0 - 2]
+          if (otherDark(r, c)) return false
+        }
+        r0 += dr; c0 += dc
+        return true
+      }
+      if (top !== bottom) tryMove(top ? 1 : -1, 0)
+      else if (left !== right) tryMove(0, left ? 1 : -1)
+    }
     const color = (Math.round(d.sr / d.area) << 16) | (Math.round(d.sg / d.area) << 8) | Math.round(d.sb / d.area)
     // 점이 걸친 칸 중 새 정사각형 밖은 점을 뺀 나머지 픽셀의 최다 색으로
     const ca = Math.floor(d.x0 / cw), cb = Math.min(cols - 1, Math.floor(d.x1 / cw))
@@ -584,6 +624,30 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
         out[i] = best
       }
     for (let r = r0; r < r0 + s; r++) for (let c = c0; c < c0 + s; c++) if (inDot(r, c)) out[r * cols + c] = color
+    // 눈 둘레 띄우기: 눈 바로 옆 칸이 다른 선(머리카락 끝 등)으로 어두워졌어도 그 선 픽셀이 칸의 dotRingShare 미만이면
+    // 바탕색으로 되돌려 눈이 선에 붙어 묻히지 않게 한다(작은 크기에서 눈이 머리 선에 붙어 사라지거나 위치가 틀어 보이던 문제)
+    if (s > 0) for (let r = r0 - 1; r <= r0 + s; r++) for (let c = c0 - 1; c <= c0 + s; c++) {
+      if (r < 0 || c < 0 || r >= rows || c >= cols || inDot(r, c)) continue
+      const i = r * cols + c
+      if (out[i] === EMPTY || rgbToLab(unpackRgb(out[i]))[0] >= darkL + PIXEL_DEFAULTS.dotEdgeL) continue
+      const y0 = Math.floor(r * ch), y1 = Math.min(h, Math.floor((r + 1) * ch)), x0 = Math.floor(c * cw), x1 = Math.min(w, Math.floor((c + 1) * cw))
+      const hist = new Map<number, number>()
+      let tot = 0, op = 0, other = 0
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const k = y * w + x
+        tot++
+        if (data[k * 4 + 3] < OPAQUE_ALPHA) continue
+        op++
+        if (dark[k] === 1 && label[k] !== d.id) other++
+        if (dark[k]) continue
+        const v = (data[k * 4] << 16) | (data[k * 4 + 1] << 8) | data[k * 4 + 2]
+        hist.set(v, (hist.get(v) ?? 0) + 1)
+      }
+      if (op * 2 < tot || other >= PIXEL_DEFAULTS.dotRingShare * tot) continue
+      let best = -1, bn = 0
+      for (const [v, n] of hist) if (n > bn) { bn = n; best = v }
+      if (best >= 0) out[i] = best
+    }
     // 반짝임: 구멍(눈동자 속 흰 부분)이 점의 dotHoleShare 이상이면(2×2 이상일 때)
     // 구멍 픽셀이 가장 많이 든 칸, 4칸 이상이면 칸의 dotHoleCell 이상 덮인 칸까지 최대 2개를 그 색으로
     if (s >= 2 && d.holes.length) {
@@ -617,10 +681,11 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
           if (sc > bs + 1e-9) { bs = sc; best = [dr, dc] }
         }
         out[(r0 + best[0]) * cols + c0 + best[1]] = hcolor
+        shineOut?.add(hcolor)
       } else {
         const ranked = [...cnt].sort((a, b) => b[1] - a[1])
         ranked.forEach(([i, n], j) => {
-          if (j === 0 || (s >= 5 && j === 1 && n >= PIXEL_DEFAULTS.dotHoleCell * sub)) out[i] = hcolor
+          if (j === 0 || (s >= 5 && j === 1 && n >= PIXEL_DEFAULTS.dotHoleCell * sub)) { out[i] = hcolor; shineOut?.add(hcolor) }
         })
       }
     }
@@ -1107,7 +1172,7 @@ export function countColors(idx: Int16Array, paletteSize: number): Int32Array {
  * minCount를 주면 그보다 적게 쓰인 색도 합친다(최대 색 수 '자동'에서 1~2알짜리 색 정리용).
  * 동점은 팔레트 뒤쪽 색을 먼저 합친다(결과가 늘 같게).
  */
-export function reduceColors(idx: Int16Array, palette: readonly LabColor[], maxColors: number, minCount = 0): Int16Array {
+export function reduceColors(idx: Int16Array, palette: readonly LabColor[], maxColors: number, minCount = 0, keep?: ReadonlySet<number>): Int16Array {
   const counts = countColors(idx, palette.length)
   const alive = new Set<number>()
   counts.forEach((n, i) => { if (n > 0) alive.add(i) })
@@ -1115,11 +1180,15 @@ export function reduceColors(idx: Int16Array, palette: readonly LabColor[], maxC
 
   const leastUsed = () => {
     let worst = -1
-    for (const i of alive) if (worst < 0 || counts[i] < counts[worst] || (counts[i] === counts[worst] && i > worst)) worst = i
+    for (const i of alive) {
+      if (keep?.has(i)) continue
+      if (worst < 0 || counts[i] < counts[worst] || (counts[i] === counts[worst] && i > worst)) worst = i
+    }
     return worst
   }
   while (alive.size > 1) {
     const worst = leastUsed()
+    if (worst < 0) break
     if (alive.size <= maxColors && counts[worst] >= minCount) break
     alive.delete(worst)
     let target = -1, best = Infinity
@@ -1207,6 +1276,8 @@ export const PIXEL_DEFAULTS = {
   dotHoleShare: 0.08,
   /** 4칸 이상 눈에서 두 번째 반짝임 칸을 둘 최소 구멍 비율(칸 넓이 대비) */
   dotHoleCell: 0.3,
+  /** 눈 둘레 띄우기: 눈 옆 칸에 다른 선 픽셀이 이 비율 미만이면 바탕색으로 */
+  dotRingShare: 0.4,
   /** 이 비율 안으로 지름이 비슷한 점은 같은 칸 수로 */
   dotSameDiam: 0.2,
   /** 볼 빗금으로 볼 짧은 선의 최대 길이(칸 수) */
@@ -1388,13 +1459,23 @@ export interface PatternResult {
 }
 
 /** 이미 칸 평균색으로 줄인 cells(EMPTY 포함)로 한 팔레트용 도안을 만든다. */
-export function buildPattern(cells: Int32Array, cols: number, rows: number, palette: readonly LabColor[], opts: Pick<PatternOptions, 'maxColors' | 'cleanLone'>): PatternResult {
+/**
+ * protect: 지키는 칸 색(눈 반짝임). 이 색 칸은 색 수 줄이기·비슷한 색 합치기·외톨이 정리에서 빠지고 처음 맞춘 비즈를 그대로 쓴다.
+ * 반짝임은 한두 알뿐이라 가장 적게 쓰인 색으로 먼저 합쳐져 얼굴색이 되기 쉽다(키링 최대 12색에서 눈 반짝임이 사라지던 원인)
+ */
+export function buildPattern(cells: Int32Array, cols: number, rows: number, palette: readonly LabColor[], opts: Pick<PatternOptions, 'maxColors' | 'cleanLone'>, protect?: ReadonlySet<number>): PatternResult {
   let idx = matchCells(cells, palette)
   if (opts.cleanLone) idx = keepContrast(cells, idx, palette)
+  const kept: Array<[number, number]> = []
+  if (protect?.size) for (let i = 0; i < cells.length; i++) if (cells[i] !== EMPTY && protect.has(cells[i])) kept.push([i, idx[i]])
+  const keep = new Set(kept.map(([, v]) => v))
   if (opts.cleanLone) idx = mergeSimilarColors(idx, palette, PIXEL_DEFAULTS.mergeDE, PIXEL_DEFAULTS.mergeMaxDL)
+  // 합치기로 사라진 지킬 색도 한 자리를 차지하게 최대 색 수에서 뺀다
+  let lost = 0
+  if (keep.size) { const c = countColors(idx, palette.length); for (const v of keep) if (!c[v]) lost++ }
   idx = opts.maxColors > 0
-    ? reduceColors(idx, palette, opts.maxColors)
-    : reduceColors(idx, palette, Infinity, PATTERN_DEFAULTS.autoMinCount)
+    ? reduceColors(idx, palette, Math.max(1, opts.maxColors - lost), 0, keep)
+    : reduceColors(idx, palette, Infinity, PATTERN_DEFAULTS.autoMinCount, keep)
   let cleaned = 0
   let lone: LoneCell[]
   if (opts.cleanLone) {
@@ -1402,6 +1483,7 @@ export function buildPattern(cells: Int32Array, cols: number, rows: number, pale
     const res = cleanLoneCells(idx, cols, rows, palette, PATTERN_DEFAULTS.keepContrast)
     idx = res.cells
     cleaned = res.changed
+    for (const [i, v] of kept) idx[i] = v
     lone = findLoneCells(idx, cols, rows)
   } else {
     lone = findLoneCells(idx, cols, rows)

@@ -2,6 +2,7 @@
  * 사진 한 장 → '내 색 도안'과 '추천 색 도안'을 한 번에 만든다. Worker와 테스트에서 같이 쓴다.
  * 결과의 색은 전체 팔레트(colors) 위치로 맞춰 돌려준다.
  */
+import { redrawThinLines } from './thinLines'
 import { deltaE2000, toLabPalette, type LabColor, type Rgb } from './color'
 import { finishKeyring } from './keyring'
 import {
@@ -128,7 +129,10 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   const darkL = pickDarkL(src)
   let sampled = opts.sampling === 'dominant' ? downsampleLines(src, gc, gr, darkL) : downsample(src, gc, gr)
   // 눈·점은 크기를 고르게(두 눈 짝짝이 방지)
-  if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr, darkL)
+  const shine = new Set<number>()
+  if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr, darkL, shine)
+  // 짧고 가는 선(입·감은 눈·움직임 선)은 1칸 굵기로 다시 그린다
+  if (opts.sampling === 'dominant') sampled = redrawThinLines(src, sampled, gc, gr, darkL)
   // 가장자리 빈 줄은 잘라 낸다(그림이 절반 미만인 가장자리 칸)
   const trimmed = trimEmptyCells(sampled, gc, gr)
   let cells = trimmed.cells
@@ -155,7 +159,7 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   /** 한 팔레트로 도안 만들기(키링이면 마무리까지) */
   const make = (map: number[]): PatternData => {
     const pal = map.map((i) => full[i])
-    let res = buildPattern(cells, cols, rows, pal, opts)
+    let res = buildPattern(cells, cols, rows, pal, opts, shine)
     if (!kr) return toGlobal(map, res)
     const codes = map.map((i) => fullCodes[i])
     const border = kr.border ? borderIndex(pal, codes, kr.border, full, fullCodes) : -1
@@ -163,7 +167,7 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
     if (border >= 0 && opts.maxColors > 0 && !res.counts[border]) {
       let used = 0
       res.counts.forEach((n) => { if (n) used++ })
-      if (used >= opts.maxColors) res = buildPattern(cells, cols, rows, pal, { ...opts, maxColors: opts.maxColors - 1 })
+      if (used >= opts.maxColors) res = buildPattern(cells, cols, rows, pal, { ...opts, maxColors: opts.maxColors - 1 }, shine)
     }
     const k = finishKeyring({ cells: res.cells, cols, rows }, pal, { border, hook: kr.hook, hookShift: kr.hookShift })
     bigPieces = Math.max(bigPieces ?? 0, k.bigPieces)

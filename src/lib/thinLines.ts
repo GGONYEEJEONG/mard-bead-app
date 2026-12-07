@@ -1,0 +1,315 @@
+/**
+ * 짧고 가는 선(입·감은 눈·눈썹·움직임 표시)을 1칸 굵기 비즈 선으로 다시 그린다.
+ *
+ * 칸보다 가는 선이 칸 경계를 비스듬히 지나면 칸마다 '선이 지나감'으로 잡혀 2칸 굵기 덩어리가 된다
+ * (ω 입이 T자, 감은 눈이 짝짝이, 곡선 두 줄이 2×2 덩어리). 선의 가운데 줄(뼈대)을 구해
+ * 가로로 누운 곳은 칸 열마다, 세로로 선 곳은 칸 행마다 한 칸만 골라 픽셀아트처럼 그린다.
+ * 큰 윤곽선(몸 테두리·머리카락)은 크기 제한으로 건드리지 않는다. 동그란 점(눈)은 normalizeDots가 맡는다.
+ */
+import { rgbToLab } from './color'
+import { EMPTY, OPAQUE_ALPHA, PIXEL_DEFAULTS, unpackRgb, type RgbaImage } from './pattern'
+
+export const THIN_LINE = {
+  /** 이 칸 수(긴 쪽)보다 긴 선은 다시 그리지 않는다(윤곽선·머리카락) */
+  maxCells: 8,
+  /** 이보다 짧은 선(칸 수)은 그대로 둔다 */
+  minCells: 1.2,
+  /** 평균 굵기가 칸의 이 배수 이하인 선만 */
+  maxWidth: 1.0,
+  /** 다른 어두운 픽셀이 칸의 이 비율 이상이면 그 칸은 건드리지 않는다(다른 선·눈과 겹친 칸) */
+  otherShare: 0.15,
+  /** 선을 가로지르는 토막이 선 굵기의 이 배수 이하일 때만 칸을 고른다(선을 따라 길게 잘린 토막은 뺀다) */
+  runCut: 1.6,
+  /** 좌우 짝: 크기 차가 이 비율 이하 */
+  pairSize: 0.3,
+  /** 좌우 짝: 높이 차가 이 칸 수 이하 */
+  pairRows: 1.5,
+  /** 좌우 짝: 모양이 이만큼(겹침 비율) 같거나 거울 모양 */
+  pairIoU: 0.3,
+}
+
+export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number): Int32Array {
+  const { width: w, height: h, data } = img
+  const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
+  const dark = new Uint8Array(w * h)
+  const cache = new Map<number, number>()
+  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+    if (data[p + 3] < OPAQUE_ALPHA) continue
+    const key = ((data[p] >> 3) << 10) | ((data[p + 1] >> 3) << 5) | (data[p + 2] >> 3)
+    let d = cache.get(key)
+    if (d === undefined) {
+      const l = rgbToLab([data[p], data[p + 1], data[p + 2]])[0]
+      d = l < darkL ? 1 : l < darkL + PIXEL_DEFAULTS.dotEdgeL ? 2 : 0
+      cache.set(key, d)
+    }
+    dark[i] = d
+  }
+  const isDarkCell = (v: number) => v !== EMPTY && rgbToLab(unpackRgb(v))[0] < darkL + PIXEL_DEFAULTS.dotEdgeL
+  const out = cells.slice()
+  interface Item { cid: number; px: number[]; x0: number; y0: number; x1: number; y1: number; own: number[]; pick: Set<number>; color: number; free?: boolean }
+  const items: Item[] = []
+  const label = new Int32Array(w * h).fill(-1)
+  const st: number[] = []
+  let id = 0
+  for (let s0 = 0; s0 < w * h; s0++) {
+    if (dark[s0] !== 1 || label[s0] >= 0) continue
+    // 8방향으로 이어진 선 덩어리
+    const px: number[] = []
+    let x0 = w, y0 = h, x1 = -1, y1 = -1
+    label[s0] = id
+    st.push(s0)
+    while (st.length) {
+      const i = st.pop()!
+      px.push(i)
+      const x = i % w, y = (i - x) / w
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy
+        if ((!dx && !dy) || xx < 0 || yy < 0 || xx >= w || yy >= h) continue
+        const j = yy * w + xx
+        if (dark[j] === 1 && label[j] < 0) { label[j] = id; st.push(j) }
+      }
+    }
+    const cid = id++
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1
+    const longC = Math.max(bw / cw, bh / ch)
+    if (longC > THIN_LINE.maxCells || longC < THIN_LINE.minCells) continue
+    // 동그랗게 꽉 찬 덩어리는 점(눈)
+    if (Math.max(bw, bh) <= 1.6 * Math.min(bw, bh) && px.length >= 0.5 * bw * bh) continue
+    // 분홍 볼 위 빗금은 normalizeDots가 지우거나 남긴 그대로 둔다(다시 그리면 볼에 선이 생긴다)
+    {
+      const pad = Math.max(1, Math.round(0.4 * cell))
+      let n = 0, pink = 0
+      for (let y = Math.max(0, y0 - pad); y <= Math.min(h - 1, y1 + pad); y++)
+        for (let x = Math.max(0, x0 - pad); x <= Math.min(w - 1, x1 + pad); x++) {
+          const k = y * w + x
+          if (dark[k] || data[k * 4 + 3] < OPAQUE_ALPHA) continue
+          const lab = rgbToLab([data[k * 4], data[k * 4 + 1], data[k * 4 + 2]])
+          n++
+          if (lab[0] >= 60 && lab[1] >= PIXEL_DEFAULTS.dotHatchA && lab[1] >= lab[2]) pink++
+        }
+      if (n && pink >= PIXEL_DEFAULTS.dotHatchShare * n) continue
+    }
+    // 선 굵기: 칸 열·행 가운데 줄이 선을 가로지르는 토막 길이의 중앙값
+    const runs: Array<[number, number, number]> = [] // [가운데 x, 가운데 y, 길이]
+    const inComp = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && label[y * w + x] === cid
+    for (let c = Math.floor(x0 / cw); c * cw <= x1; c++) {
+      const x = Math.floor((c + 0.5) * cw)
+      if (x < x0 || x > x1) continue
+      for (let y = y0; y <= y1; y++) {
+        if (!inComp(x, y)) continue
+        let e = y
+        while (inComp(x, e + 1)) e++
+        runs.push([x + 0.5, (y + e + 1) / 2, e - y + 1])
+        y = e
+      }
+    }
+    for (let r = Math.floor(y0 / ch); r * ch <= y1; r++) {
+      const y = Math.floor((r + 0.5) * ch)
+      if (y < y0 || y > y1) continue
+      for (let x = x0; x <= x1; x++) {
+        if (!inComp(x, y)) continue
+        let e = x
+        while (inComp(e + 1, y)) e++
+        runs.push([(x + e + 1) / 2, y + 0.5, e - x + 1])
+        x = e
+      }
+    }
+    if (!runs.length) continue
+    const lens = runs.map((r) => r[2]).sort((p, q) => p - q)
+    const width = lens[Math.floor(lens.length / 2)]
+    if (width > THIN_LINE.maxWidth * cell) continue
+    // 지금 도안에서 이 선이 차지한 칸(선 픽셀이 들고, 다른 어두운 픽셀은 적은 어두운 칸)
+    const ca = Math.floor(x0 / cw), cb = Math.min(cols - 1, Math.floor(x1 / cw))
+    const ra = Math.floor(y0 / ch), rb = Math.min(rows - 1, Math.floor(y1 / ch))
+    const own: number[] = []
+    let mineCells = 0
+    // 선 둘레 1칸까지: 선 가장자리 번짐 픽셀만으로 어두워진 칸도 이 선의 칸이다(남기면 선 길이가 짝짝이)
+    for (let r = Math.max(0, ra - 1); r <= Math.min(rows - 1, rb + 1); r++) for (let c = Math.max(0, ca - 1); c <= Math.min(cols - 1, cb + 1); c++) {
+      const ci = r * cols + c
+      if (!isDarkCell(out[ci])) continue
+      const yy0 = Math.floor(r * ch), yy1 = Math.min(h, Math.floor((r + 1) * ch)), xx0 = Math.floor(c * cw), xx1 = Math.min(w, Math.floor((c + 1) * cw))
+      let mine = 0, other = 0, edge = 0, edgeMine = 0
+      for (let y = yy0; y < yy1; y++) for (let x = xx0; x < xx1; x++) {
+        const k = y * w + x
+        if (dark[k] === 2) {
+          edge++
+          // 이 선에 바로 붙은 번짐 픽셀
+          for (const j of [k - 1, k + 1, k - w, k + w]) if (j >= 0 && j < w * h && label[j] === cid) { edgeMine++; break }
+          continue
+        }
+        if (dark[k] !== 1) continue
+        if (label[k] === cid) mine++
+        else other++
+      }
+      const area = (yy1 - yy0) * (xx1 - xx0)
+      if (other >= THIN_LINE.otherShare * area) continue
+      if (mine > 0) mineCells++
+      if (mine > 0 || (edgeMine > 0 && edge < 0.5 * area)) own.push(ci)
+    }
+    // 볼 빗금처럼 이미 지워진 선은 다시 그리지 않는다
+    if (!mineCells) continue
+    // 선 색: 지금 이 선 칸들의 최다 색
+    const ch0 = new Map<number, number>()
+    for (const ci of own) ch0.set(out[ci], (ch0.get(out[ci]) ?? 0) + 1)
+    let color = out[own[0]], cn = 0
+    for (const [v, n] of ch0) if (n > cn) { cn = n; color = v }
+    // 칸 열 가운데 세로줄과 칸 행 가운데 가로줄로 선을 잘라, 선을 가로지르는 짧은 토막(굵기의 runCut배 이하)의
+    // 가운데가 든 칸을 고른다. 누운 선은 열마다, 선 선은 행마다 한 칸이라 1칸 굵기 픽셀아트 선이 된다
+    const pick = new Set<number>()
+    const take = (x: number, y: number) => pick.add(Math.min(rows - 1, Math.floor(y / ch)) * cols + Math.min(cols - 1, Math.floor(x / cw)))
+    for (const [x, y, len] of runs) if (len <= THIN_LINE.runCut * width) take(x, y)
+    if (!pick.size) take(px.reduce((s, i) => s + (i % w), 0) / px.length, px.reduce((s, i) => s + Math.floor(i / w), 0) / px.length)
+    // 선 픽셀이 칸의 1/5 이상 든 칸(이을 때 지나갈 수 있는 칸)
+    const cover = new Map<number, number>()
+    for (const i of px) { const x = i % w, y = (i - x) / w; const k = Math.min(rows - 1, Math.floor(y / ch)) * cols + Math.min(cols - 1, Math.floor(x / cw)); cover.set(k, (cover.get(k) ?? 0) + 1) }
+    const touched = new Set<number>()
+    for (const [k, n] of cover) if (n >= 0.08 * cw * ch) touched.add(k)
+    // 고른 칸이 끊기면 뼈대가 지나간 칸으로 잇는다(가장 짧은 길)
+    const near8 = (a: number, b: number) => Math.abs(Math.floor(a / cols) - Math.floor(b / cols)) <= 1 && Math.abs((a % cols) - (b % cols)) <= 1
+    for (let guard = 0; guard < 20; guard++) {
+      const arr = [...pick]
+      const seen = new Set<number>([arr[0]])
+      const q = [arr[0]]
+      while (q.length) { const a = q.pop()!; for (const b of arr) if (!seen.has(b) && near8(a, b)) { seen.add(b); q.push(b) } }
+      if (seen.size === arr.length) break
+      // seen 덩어리에서 다른 고른 칸까지 지나간 칸으로 BFS
+      const prev = new Map<number, number>()
+      const bq = [...seen]
+      for (const a of bq) prev.set(a, -1)
+      let hit = -1
+      for (let k = 0; k < bq.length && hit < 0; k++) {
+        const a = bq[k]
+        for (const b of touched) {
+          if (prev.has(b) || !near8(a, b)) continue
+          prev.set(b, a)
+          if (pick.has(b)) { hit = b; break }
+          bq.push(b)
+        }
+      }
+      if (hit < 0) break
+      for (let a = prev.get(hit)!; a >= 0 && !seen.has(a); a = prev.get(a)!) pick.add(a)
+      // 이어진 고른 칸은 seen에 들어가 다음 바퀴에서 다시 본다
+    }
+    items.push({ cid, px, x0, y0, x1, y1, own, pick, color })
+  }
+  // 좌우 짝(두 감은 눈·두 눈썹처럼 크기·높이가 비슷하고 거울·같은 모양)은 칸이 더 많은 쪽 모양을 그대로(거울이면 뒤집어) 써서 길이를 맞춘다
+  const shape = (t: Item, flip: boolean) => {
+    const N = 6, g = new Uint8Array(N * N), bw = t.x1 - t.x0 + 1, bh = t.y1 - t.y0 + 1
+    for (const i of t.px) {
+      const x = i % w, y = (i - x) / w
+      let gx = Math.min(N - 1, Math.floor(((x - t.x0) / bw) * N))
+      if (flip) gx = N - 1 - gx
+      g[Math.min(N - 1, Math.floor(((y - t.y0) / bh) * N)) * N + gx] = 1
+    }
+    return g
+  }
+  const iou = (a: Uint8Array, b: Uint8Array) => { let i = 0, u = 0; for (let k = 0; k < a.length; k++) { if (a[k] && b[k]) i++; if (a[k] || b[k]) u++ } return u ? i / u : 0 }
+  const pairs: Array<[number, number, number, boolean]> = []
+  for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) {
+    const A = items[a], B = items[b]
+    const aw = A.x1 - A.x0 + 1, ah = A.y1 - A.y0 + 1, bw = B.x1 - B.x0 + 1, bh = B.y1 - B.y0 + 1
+    if (Math.abs(aw - bw) > THIN_LINE.pairSize * Math.max(aw, bw) || Math.abs(ah - bh) > THIN_LINE.pairSize * Math.max(ah, bh)) continue
+    if (Math.abs((A.y0 + A.y1) - (B.y0 + B.y1)) / 2 > THIN_LINE.pairRows * ch) continue
+    if (Math.abs((A.x0 + A.x1) - (B.x0 + B.x1)) / 2 < Math.max(aw, bw)) continue
+    const sa = shape(A, false), same = iou(sa, shape(B, false)), mir = iou(sa, shape(B, true))
+    const best = Math.max(same, mir)
+    if (best >= THIN_LINE.pairIoU) pairs.push([a, b, best, mir > same])
+  }
+  pairs.sort((p, q) => q[2] - p[2])
+  const used = new Set<number>()
+  for (const [a, b, , mirror] of pairs) {
+    if (used.has(a) || used.has(b)) continue
+    used.add(a); used.add(b)
+    const [src, dst] = items[a].pick.size >= items[b].pick.size ? [items[a], items[b]] : [items[b], items[a]]
+    if (src.pick.size === dst.pick.size) continue
+    const scx = (src.x0 + src.x1 + 1) / 2 / cw, scy = (src.y0 + src.y1 + 1) / 2 / ch
+    const dcx = (dst.x0 + dst.x1 + 1) / 2 / cw, dcy = (dst.y0 + dst.y1 + 1) / 2 / ch
+    const np = new Set<number>()
+    for (const ci of src.pick) {
+      const r = Math.floor(ci / cols), c = ci % cols
+      const ox = c + 0.5 - scx, oy = r + 0.5 - scy
+      const nc = Math.floor(dcx + (mirror ? -ox : ox)), nr = Math.floor(dcy + oy)
+      if (nr >= 0 && nc >= 0 && nr < rows && nc < cols) np.add(nr * cols + nc)
+    }
+    dst.pick = np
+  }
+  // 서로 다른 선이 칸에서 맞닿으면(예: 나란한 움직임 선 두 줄이 2×2 덩어리) 작은 쪽을 1칸 밀어 사이를 띄운다
+  const touch = (a: Set<number>, b: Set<number>) => {
+    for (const p of a) for (const q of b) if (Math.abs(Math.floor(p / cols) - Math.floor(q / cols)) <= 1 && Math.abs((p % cols) - (q % cols)) <= 1) return true
+    return false
+  }
+  const shifted = new Set<number>()
+  for (let a = 0; a < items.length; a++) for (let b = 0; b < items.length; b++) {
+    if (a === b || shifted.has(a) || shifted.has(b)) continue
+    const A = items[a], B = items[b]
+    if (B.pick.size > A.pick.size || (B.pick.size === A.pick.size && b < a) || !touch(A.pick, B.pick)) continue
+    // B를 A에서 먼 쪽으로(가로·세로 중 중심 차가 큰 축), 판 끝이라 못 밀면 A를 반대쪽으로
+    const dx = (B.x0 + B.x1 - A.x0 - A.x1) / 2 / cw, dy = (B.y0 + B.y1 - A.y0 - A.y1) / 2 / ch
+    const [sr, sc] = Math.abs(dx) >= Math.abs(dy) ? [0, Math.sign(dx) || 1] : [Math.sign(dy) || 1, 0]
+    for (const [M, F, mr, mc, mi] of [[B, A, sr, sc, b], [A, B, -sr, -sc, a]] as Array<[Item, Item, number, number, number]>) {
+      const moved = new Set<number>()
+      let ok = true
+      for (const ci of M.pick) {
+        const r = Math.floor(ci / cols) + mr, c = (ci % cols) + mc
+        if (r < 0 || c < 0 || r >= rows || c >= cols) { ok = false; break }
+        moved.add(r * cols + c)
+      }
+      if (!ok || touch(F.pick, moved)) continue
+      if (items.some((t, k) => k !== a && k !== b && touch(t.pick, moved))) continue
+      M.pick = moved
+      M.free = true
+      shifted.add(mi)
+      break
+    }
+  }
+  // 모서리로만 닿은 선 칸 사이는 1칸 메워 변으로 잇는다(모서리로만 닿은 비즈는 외톨이로 정리되고 다려도 약하다).
+  // 두 후보 중 원래 선 픽셀이 더 많이 든 칸으로
+  for (const it of items) {
+    const cov = new Map<number, number>()
+    for (const i of it.px) { const x = i % w, y = (i - x) / w; const k = Math.min(rows - 1, Math.floor(y / ch)) * cols + Math.min(cols - 1, Math.floor(x / cw)); cov.set(k, (cov.get(k) ?? 0) + 1) }
+    const add: number[] = []
+    for (const a of it.pick) {
+      const r = Math.floor(a / cols), c = a % cols
+      for (const dc of [-1, 1]) {
+        const rr = r + 1, cc = c + dc
+        if (rr >= rows || cc < 0 || cc >= cols || !it.pick.has(rr * cols + cc)) continue
+        const p1 = r * cols + cc, p2 = rr * cols + c
+        if (it.pick.has(p1) || it.pick.has(p2) || add.includes(p1) || add.includes(p2)) continue
+        add.push((cov.get(p1) ?? 0) >= (cov.get(p2) ?? 0) ? p1 : p2)
+      }
+    }
+    for (const k of add) it.pick.add(k)
+  }
+  if ((globalThis as { DBG?: boolean }).DBG) console.log(JSON.stringify(items.map((t) => ({ x0: t.x0, y0: t.y0, own: t.own.map((i) => [Math.floor(i / cols), i % cols]), pick: [...t.pick].map((i) => [Math.floor(i / cols), i % cols]) }))), JSON.stringify(pairs))
+  for (const it of items) {
+    const { own, pick } = it
+    // 원래 선 칸 중 안 고른 칸은 선이 아닌 최다 색으로, 고른 칸은 선 색으로
+    for (const ci of own) {
+      if (pick.has(ci)) continue
+      const r = Math.floor(ci / cols), c = ci % cols
+      const yy0 = Math.floor(r * ch), yy1 = Math.min(h, Math.floor((r + 1) * ch)), xx0 = Math.floor(c * cw), xx1 = Math.min(w, Math.floor((c + 1) * cw))
+      const hist = new Map<number, number>()
+      let op = 0, tot = 0
+      for (let y = yy0; y < yy1; y++) for (let x = xx0; x < xx1; x++) {
+        const k = y * w + x
+        tot++
+        if (data[k * 4 + 3] < OPAQUE_ALPHA) continue
+        op++
+        if (dark[k]) continue
+        const v = (data[k * 4] << 16) | (data[k * 4 + 1] << 8) | data[k * 4 + 2]
+        hist.set(v, (hist.get(v) ?? 0) + 1)
+      }
+      let best = EMPTY, bn = 0
+      for (const [v, n] of hist) if (n > bn) { bn = n; best = v }
+      // 투명한 칸은 비우고, 밝은 픽셀이 하나도 없는 칸(다른 어두운 면)은 그대로 둔다
+      if (op * 2 < tot) out[ci] = EMPTY
+      else if (best !== EMPTY) out[ci] = best
+    }
+  }
+  for (const it of items) for (const ci of it.pick) if (out[ci] !== EMPTY || it.free) out[ci] = it.color
+  return out
+}
