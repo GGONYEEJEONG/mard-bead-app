@@ -399,6 +399,8 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
     }
     dark[i] = d
   }
+  const mix = edgeMixMask(img, dark)
+
   // 이어진 검은 덩어리 찾기(4방향)
   const label = new Int32Array(w * h).fill(-1)
   const stack: number[] = []
@@ -469,8 +471,10 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
       }
       const isShine = new Uint8Array(holes.length)
       let ns = 0
-      holes.forEach((k, j) => { if (mk >= 0 && near(k)) { isShine[j] = 1; ns++ } })
-      const clean = hole > 0 && ns >= PIXEL_DEFAULTS.dotHoleUniform * hole && hole >= PIXEL_DEFAULTS.dotHoleShare * (area + hole)
+      // 선 가장자리 번짐(섞인 색) 픽셀은 한 가지 색인지 볼 때 빼고 센다(작은 그림은 번짐 픽셀 비율이 크다)
+      let nm = 0
+      holes.forEach((k, j) => { if (mix[k]) nm++; if (mk >= 0 && near(k)) { isShine[j] = 1; ns++ } })
+      const clean = hole > 0 && ns >= PIXEL_DEFAULTS.dotHoleUniform * (hole - nm) && hole >= PIXEL_DEFAULTS.dotHoleShare * (area + hole)
       const shine: number[] = []
       let rr = 0, gg = 0, bb = 0
       if (clean)
@@ -625,7 +629,7 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
             tot++
             if (data[k * 4 + 3] < OPAQUE_ALPHA || (d.lbl ?? label)[k] === d.id) continue
             op++
-            if (dark[k] === 2) continue // 점 가장자리 번짐 색은 고르지 않는다
+            if (dark[k] === 2 || mix[k]) continue // 점 가장자리 번짐 색·선과 섞인 색은 고르지 않는다
             const v = (data[k * 4] << 16) | (data[k * 4 + 1] << 8) | data[k * 4 + 2]
             hist.set(v, (hist.get(v) ?? 0) + 1)
           }
@@ -770,6 +774,43 @@ function darkDistance(img: RgbaImage, darkL: number): { dark: Uint8Array; dist: 
 }
 
 /**
+ * 선 가장자리 중간색 픽셀: 어두운 선 픽셀 가까이에서 지운 바탕과 선 사이에 끼었거나, 선 색과 밝은 색이 섞인 색인 픽셀.
+ * 칸의 밝은 색을 정할 때 세지 않는다(세면 선 옆·선 속·볼 빗금 자리에 회색 비즈가 생긴다). 1 = 섞인 픽셀. dark는 1이 선 픽셀.
+ */
+export function edgeMixMask(img: RgbaImage, dark: Uint8Array): Uint8Array {
+  const { width: w, height: h, data } = img
+  const mixed = new Uint8Array(w * h)
+  const R = PIXEL_DEFAULTS.mixedRadius
+  const lum = (p: number) => 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, p = i * 4
+    if (dark[i] === 1 || data[p + 3] < OPAQUE_ALPHA) continue
+    let lo = -1, hi = -1, clear = false
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const xx = x + dx, yy = y + dy
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue
+      const j = yy * w + xx
+      if (data[j * 4 + 3] < OPAQUE_ALPHA) { if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) clear = true; continue }
+      if (dark[j] === 1 && (lo < 0 || lum(j * 4) < lum(lo * 4))) lo = j
+      if (hi < 0 || lum(j * 4) > lum(hi * 4)) hi = j
+    }
+    if (lo < 0) continue
+    // 바깥(지운 바탕)과 선 사이에 낀 픽셀
+    if (clear) { mixed[i] = 1; continue }
+    // 선 색과 둘레에서 가장 밝은 색을 잇는 선 위의 색(두 색이 섞인 색)
+    const a = lo * 4, b = hi * 4
+    const d0 = data[b] - data[a], d1 = data[b + 1] - data[a + 1], d2 = data[b + 2] - data[a + 2]
+    const len2 = d0 * d0 + d1 * d1 + d2 * d2
+    if (len2 < 1) continue
+    const t = ((data[p] - data[a]) * d0 + (data[p + 1] - data[a + 1]) * d1 + (data[p + 2] - data[a + 2]) * d2) / len2
+    if (t >= 1 - PIXEL_DEFAULTS.mixedEnd) continue
+    const e0 = data[a] + t * d0 - data[p], e1 = data[a + 1] + t * d1 - data[p + 1], e2 = data[a + 2] + t * d2 - data[p + 2]
+    if (e0 * e0 + e1 * e1 + e2 * e2 <= PIXEL_DEFAULTS.mixedTol ** 2) mixed[i] = 1
+  }
+  return mixed
+}
+
+/**
  * 그림에 맞는 칸 수(긴 변): 윤곽선 굵기(선 가운데 줄에서 잰 굵기의 중앙값)가 비즈 한 칸이 되는 크기.
  * 이보다 작으면 선이 칸보다 가늘어져 눈·입이 뭉개지고, 크면 선이 두 칸 이상 굵어진다.
  * 선이 거의 없는 그림은 0(판단 못 함).
@@ -808,6 +849,9 @@ export function downsampleLines(
   const n = w * h
   const { dark, dist } = darkDistance(img, darkL)
   const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
+  // 선 가장자리 중간색 픽셀: 어두운 선 픽셀 바로 옆이면서 반대편에 더 밝은 픽셀이나 빈 곳이 있는 픽셀.
+  // 선과 바탕이 섞인 색이라 칸의 밝은 색을 정할 때 세지 않는다(세면 선 옆·선 속에 회색 비즈가 생긴다)
+  const mixed = edgeMixMask(img, dark)
   const ridge = new Uint8Array(n)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, d = dist[i]
@@ -864,6 +908,7 @@ export function downsampleLines(
           const s = dh.get(key); if (s) { s[0] += data[p]; s[1] += data[p + 1]; s[2] += data[p + 2]; s[3]++ } else dh.set(key, [data[p], data[p + 1], data[p + 2], 1])
           continue
         }
+        if (mixed[i]) continue
         const inner = x + 0.5 >= ix0 && x + 0.5 <= ix1 && y + 0.5 >= iy0 && y + 0.5 <= iy1
         hist.set(key, (hist.get(key) ?? 0) + (inner ? 3 : 1))
         const s = sum.get(key); if (s) { s[0] += data[p]; s[1] += data[p + 1]; s[2] += data[p + 2]; s[3]++ } else sum.set(key, [data[p], data[p + 1], data[p + 2], 1])
@@ -1222,6 +1267,12 @@ export const EYE_SHINE: { small3: 'edge' | 'corner'; biasX: number; biasY: numbe
 
 /** 픽셀 정리 설정값(시험 그림 52칸 비교로 정함, 2026-12-02) */
 export const PIXEL_DEFAULTS = {
+  /** 선 가장자리 중간색 픽셀을 찾는 반경(픽셀) */
+  mixedRadius: 2,
+  /** 선 색과 밝은 색 사이 섞인 비율이 이보다 밝은 쪽에 가까우면 밝은 색으로 본다 */
+  mixedEnd: 0.12,
+  /** 두 색을 잇는 선에서 이만큼(RGB 거리) 안쪽이면 섞인 색 */
+  mixedTol: 28,
   /** 칸의 이 비율 이상이 어두운 픽셀이면 윤곽선 색을 고른다 */
   outlineShare: 0.3,
   /** 윤곽선으로 볼 어두운 픽셀 기준(Lab 밝기). 짙은 회색 머리(L≈25)는 윤곽선이 아니라 면으로 본다 */
