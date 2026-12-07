@@ -34,3 +34,17 @@ describe('흐린 가장자리 정리', () => {
     expect(greys(snapSoftEdges(img))).toBe(0)
   })
 })
+
+describe('선 가장자리 중간색 픽셀', () => {
+  it('지운 바탕과 선 사이 회색, 선과 바탕색 사이 회색은 섞인 픽셀로 본다', async () => {
+    const { edgeMixMask } = await import('./pattern')
+    // 가로 한 줄: 투명 · 회색(150) · 검정 · 검정 · 회색(120) · 크림 · 크림
+    const row = [-1, 150, 0, 0, 120, 240, 240]
+    const w = row.length, data = new Uint8ClampedArray(w * 4)
+    row.forEach((v, x) => { const p = x * 4; if (v < 0) return; data[p] = data[p + 1] = data[p + 2] = v; data[p + 3] = 255 })
+    const dark = new Uint8Array(w)
+    row.forEach((v, x) => { if (v >= 0 && v < 30) dark[x] = 1 })
+    const m = edgeMixMask({ width: w, height: 1, data }, dark)
+    expect([...m]).toEqual([0, 1, 0, 0, 1, 0, 0])
+  })
+})

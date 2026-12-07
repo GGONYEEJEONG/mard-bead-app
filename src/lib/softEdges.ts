@@ -97,3 +97,4 @@ export function softShare(img: RgbaImage, L?: Float32Array, o = SOFT_EDGE): numb
     }
   return edge ? mix / edge : 0
 }
+

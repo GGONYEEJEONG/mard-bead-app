@@ -26,6 +26,12 @@ export const THIN_LINE = {
   mouthTurn: 0.25,
   /** 도안 긴 변이 이 칸 수 이상이면 볼 빗금을 1칸 선으로 남긴다 */
   hatchKeep: 40,
+  /** 두 볼 빗금 무리 사이가 이 칸 수 이상 떨어져야 왼쪽·오른쪽 볼로 본다 */
+  cheekGap: 4,
+  /** 두 볼 빗금 높이 차가 이 칸 수 이하일 때만 같게 맞춘다 */
+  cheekRows: 2,
+  /** 볼 자리(분홍 칸)를 빗금 둘레 이 칸 수까지 찾는다 */
+  cheekReach: 4,
   /** 이 칸 수 이상 긴 선은 적어도 2칸 */
   twoCells: 1.5,
   /** 좌우 짝: 크기 차가 이 비율 이하 */
@@ -45,7 +51,7 @@ export const THIN_LINE = {
  * 위 칸 줄에 끝·볼록, 그 아래 줄에 골을 두는 ω/v 픽셀 모양을 만든다. 오르내림이 없으면(가로선) null
  */
 function mouthShape(px: number[], x0: number, x1: number, w: number, cw: number, ch: number, cols: number, rows: number):
-  { cells: Set<number>; valleyRow: number } | null {
+  { cells: Set<number>; valleyRow: number; turns: Array<{ x: number; col: number }> } | null {
   const n = x1 - x0 + 1
   const top = new Array<number>(n).fill(Infinity)
   for (const i of px) { const x = i % w, y = (i - x) / w; if (y < top[x - x0]) top[x - x0] = y }
@@ -84,18 +90,21 @@ function mouthShape(px: number[], x0: number, x1: number, w: number, cw: number,
   const valleyRow = peakRow + 1
   const cells = new Set<number>()
   let prevCol = -1, prevRow = -1
-  for (const e of ext) {
+  const turns: Array<{ x: number; col: number }> = []
+  for (const [ei, e] of ext.entries()) {
     let c = Math.min(cols - 1, Math.floor((x0 + e.i + 0.5) / cw))
     if (c <= prevCol) c = Math.min(cols - 1, prevCol + 1)
     const r = e.up ? peakRow : valleyRow
     // 사이가 벌어지면 골 줄로 메운다(‿ 모양 바닥)
     if (prevCol >= 0) for (let cc = prevCol + 1; cc < c; cc++) cells.add(valleyRow * cols + cc)
     cells.add(r * cols + c)
+    // 양끝이 아닌 꺾임(가운데 볼록·골짜기): 꼬리가 어디서 내려오는지 맞출 때 쓴다
+    if (ei > 0 && ei < ext.length - 1) turns.push({ x: x0 + e.i + 0.5, col: c })
     prevCol = c
     prevRow = r
   }
   void prevRow
-  return { cells, valleyRow }
+  return { cells, valleyRow, turns }
 }
 
 export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number, protect?: Set<number>,
@@ -118,8 +127,10 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
   }
   const isDarkCell = (v: number) => v !== EMPTY && rgbToLab(unpackRgb(v))[0] < darkL + PIXEL_DEFAULTS.dotEdgeL
   const out = cells.slice()
-  interface Item { cid: number; px: number[]; x0: number; y0: number; x1: number; y1: number; own: number[]; pick: Set<number>; color: number; free?: boolean }
+  interface Item { cid: number; px: number[]; x0: number; y0: number; x1: number; y1: number; own: number[]; pick: Set<number>; color: number; free?: boolean; hatch?: boolean }
   const items: Item[] = []
+  /** 볼 빗금 하나하나(원본 기준 가운데·길이 칸 수) */
+  const marks: Array<{ cx: number; cy: number; len: number; own: number[] }> = []
   const label = new Int32Array(w * h).fill(-1)
   const st: number[] = []
   let id = 0
@@ -190,6 +201,7 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
         // 작은 도안에선 빗금을 지운 채 둔다. 큰 도안(긴 변 hatchKeep칸 이상)은 1칸 대각선 빗금으로 다시 그린다(손도안처럼)
         if (Math.max(cols, rows) < THIN_LINE.hatchKeep) continue
         hatch = true
+        marks.push({ cx: (x0 + x1 + 1) / 2, cy: (y0 + y1 + 1) / 2, len: longC, own: [] })
       }
     }
     // 선 굵기: 칸 열·행 가운데 줄이 선을 가로지르는 토막 길이의 중앙값
@@ -306,7 +318,7 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       for (const [k, n] of cover) if (k !== a && near8(a, k) && n > bn) { bn = n; best = k }
       if (best >= 0) pick.add(best)
     }
-    items.push({ cid, px, x0, y0, x1, y1, own, pick, color })
+    items.push({ cid, px, x0, y0, x1, y1, own, pick, color, hatch })
   }
   // 좌우 짝(두 감은 눈·두 눈썹처럼 크기·높이가 비슷하고 거울·같은 모양)은 칸이 더 많은 쪽 모양을 그대로(거울이면 뒤집어) 써서 길이를 맞춘다
   const shape = (t: Item, flip: boolean) => {
@@ -398,6 +410,94 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
     }
     for (const k of add) it.pick.add(k)
   }
+  // 볼 빗금: 손도안처럼 볼마다 원본 빗금 수만큼 세로 일자 줄(1칸 굵기, 1칸씩 띄움)로 다시 그린다.
+  // 빗금 그대로 칸에 옮기면 칸 경계에 걸리는 자리가 볼마다 달라 줄이 빠지거나 두 볼이 달라진다.
+  // 줄 수는 원본 볼을 가로로 훑어 센 빗금 수(두 볼이면 많은 쪽에 맞춰 같게), 자리는 분홍 볼 가운데 기준
+  if (marks.length) {
+    const hatchItems = items.filter((it) => it.hatch)
+    const color = hatchItems.find((it) => it.pick.size)?.color ?? hatchItems[0]?.color
+    if (color !== undefined) {
+      const ms = [...marks].sort((a, b) => a.cx - b.cx)
+      let gi = 0, gap = 0
+      for (let k = 1; k < ms.length; k++) { const g = ms[k].cx - ms[k - 1].cx; if (g > gap) { gap = g; gi = k } }
+      const groups = gi > 0 && gap >= THIN_LINE.cheekGap * cell ? [ms.slice(0, gi), ms.slice(gi)] : [ms]
+      const labOf = (v: number) => rgbToLab([(v >> 16) & 255, (v >> 8) & 255, v & 255])
+      const pinkC = (k: number) => {
+        const v = out[k]
+        if (v === EMPTY) return false
+        const lab = labOf(v)
+        return lab[0] >= 60 && lab[1] >= PIXEL_DEFAULTS.dotHatchA && lab[1] >= lab[2]
+      }
+      const darkC = (k: number) => out[k] !== EMPTY && labOf(out[k])[0] < darkL + PIXEL_DEFAULTS.dotEdgeL
+      const eyeCell = new Set<number>()
+      for (const e of opt.eyes ?? []) for (let r = e.r0; r < e.r0 + e.s; r++) for (let c = e.c0; c < e.c0 + e.s; c++) eyeCell.add(r * cols + c)
+      for (const it of hatchItems) it.pick = new Set()
+      const cheeks: Array<{ r0: number; r1: number; c0: number; c1: number; rc: number; tall: number; count: number; fill: number }> = []
+      for (const g of groups) {
+        const mean = (f: (m: (typeof g)[number]) => number) => g.reduce((t, m) => t + f(m), 0) / g.length
+        const rc = mean((m) => m.cy) / ch, cc0 = mean((m) => m.cx) / cw
+        // 분홍 볼 칸(빗금 칸 포함): 빗금 가운데에서 cheekReach칸 안, 눈 둘레 제외
+        const R = THIN_LINE.cheekReach
+        const seed = Math.min(rows - 1, Math.floor(rc)) * cols + Math.min(cols - 1, Math.floor(cc0))
+        const area = [seed], seen = new Set(area)
+        for (let q = 0; q < area.length; q++) {
+          const k = area[q], r = Math.floor(k / cols), c = k % cols
+          for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const rr = r + dr, cc = c + dc, j = rr * cols + cc
+            if (rr < 0 || cc < 0 || rr >= rows || cc >= cols || Math.abs(rr - rc) > R || Math.abs(cc - cc0) > 2 * R || seen.has(j) || eyeCell.has(j)) continue
+            if (!pinkC(j) && !(darkC(j) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => { const y = rr + a, x = cc + b; return y >= 0 && x >= 0 && y < rows && x < cols && pinkC(y * cols + x) }))) continue
+            seen.add(j); area.push(j)
+          }
+        }
+        const pinks = area.filter(pinkC)
+        if (!pinks.length) continue
+        const rs = pinks.map((k) => Math.floor(k / cols)), cs = pinks.map((k) => k % cols)
+        const r0 = Math.min(...rs), r1 = Math.max(...rs), c0 = Math.min(...cs), c1 = Math.max(...cs)
+        // 볼 분홍 색(가장 많은 색)
+        const hist = new Map<number, number>()
+        for (const k of pinks) hist.set(out[k], (hist.get(out[k]) ?? 0) + 1)
+        let fill = out[pinks[0]], fn = 0
+        for (const [v, n] of hist) if (n > fn) { fn = n; fill = v }
+        // 원본 빗금 수: 볼 높이 안의 픽셀 줄마다 가로로 훑어 어두운 토막 수, 가장 많이 나온 값 중 최대
+        const seenCounts = new Map<number, number>()
+        const xa = Math.max(0, Math.floor((c0 - 0.5) * cw)), xb = Math.min(w - 1, Math.ceil((c1 + 1.5) * cw))
+        for (let y = Math.max(0, Math.floor((rc - 1) * ch)); y <= Math.min(h - 1, Math.ceil((rc + 1) * ch)); y++) {
+          let runs = 0, inRun = false
+          for (let x = xa; x <= xb; x++) {
+            const d = dark[y * w + x] === 1
+            if (d && !inRun) runs++
+            inRun = d
+          }
+          if (runs) seenCounts.set(runs, (seenCounts.get(runs) ?? 0) + 1)
+        }
+        // 가장 자주 나온 토막 수(같으면 큰 값): 비스듬한 빗금 끝이 한 줄에서 끊겨 보이는 것은 무시
+        let count = 0, cn = 0
+        for (const [v, m] of seenCounts) if (m > cn || (m === cn && v > count)) { cn = m; count = v }
+        const tall = mean((m) => m.len) >= THIN_LINE.twoCells ? 2 : 1
+        cheeks.push({ r0, r1, c0, c1, rc, tall, count: Math.max(count, g.length), fill })
+        // 볼 안의 옛 빗금·찌꺼기 칸은 분홍으로
+        for (const k of area) if (!pinkC(k) && Math.floor(k / cols) >= r0 && Math.floor(k / cols) <= r1 && k % cols >= c0 - 1 && k % cols <= c1 + 1) out[k] = fill
+      }
+      const n = Math.max(0, ...cheeks.map((c) => c.count))
+      const strokes = new Set<number>()
+      for (const ck of cheeks) {
+        const mid = (ck.c0 + ck.c1) / 2
+        const top = Math.max(0, Math.min(rows - ck.tall, Math.round(ck.rc - ck.tall / 2)))
+        const start = Math.round(mid - (n - 1))
+        for (let k = 0; k < n; k++) {
+          const c = start + 2 * k
+          if (c < 0 || c >= cols) continue
+          for (let r = top; r < top + ck.tall; r++) {
+            const j = r * cols + c
+            if (out[j] === EMPTY || eyeCell.has(j) || (!pinkC(j) && darkC(j))) continue
+            strokes.add(j)
+          }
+        }
+      }
+      const host = hatchItems[0]
+      if (host) { host.pick = strokes; host.color = color; host.own = host.own.filter((k) => strokes.has(k) || !pinkC(k)) }
+    }
+  }
   // 눈·코·입 나누기: 눈(점) 두 개가 있으면 그 사이 아래의 선은 입, 위의 선은 눈썹으로 본다.
   // 입·눈썹이 눈과 변으로 맞닿으면 띄운다(붙으면 눈과 입이 한 덩어리로 보인다): 먼저 눈에서 먼 쪽으로 1칸 옮기고, 안 되면 닿는 칸만 뺀다
   const eyes = opt.eyes ?? []
@@ -421,7 +521,20 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       const m = mouthShape(it.px, it.x0, it.x1, w, cw, ch, cols, rows)
       if (!m) continue
       // 꼬리: 원래 고른 칸 중 ω 아래 줄보다 아래 칸
-      const tail = [...it.pick].filter((k) => Math.floor(k / cols) > m.valleyRow)
+      let tail = [...it.pick].filter((k) => Math.floor(k / cols) > m.valleyRow)
+      // 꼬리는 원본에서 꼬리가 내려오는 자리(가장 가까운 골짜기나 가운데 볼록) 바로 밑에 붙인다. 1칸 이내로 어긋났을 때만 옮긴다
+      if (tail.length && m.turns.length) {
+        const below = it.px.filter((i) => Math.floor(i / w) >= (m.valleyRow + 1) * ch)
+        if (below.length) {
+          const ty = Math.min(...below.map((i) => Math.floor(i / w)))
+          const head = below.filter((i) => Math.floor(i / w) < ty + 0.5 * cell)
+          const tx = head.reduce((t, i) => t + (i % w), 0) / head.length + 0.5
+          const near = m.turns.reduce((a, b) => (Math.abs(b.x - tx) < Math.abs(a.x - tx) ? b : a))
+          const topT = tail.reduce((a, b) => (Math.floor(b / cols) < Math.floor(a / cols) ? b : a))
+          const sh = near.col - (topT % cols)
+          if (sh !== 0 && Math.abs(sh) <= 1) tail = tail.map((k) => k + sh)
+        }
+      }
       const next = new Set(m.cells)
       for (const k of tail) next.add(k)
       if (tail.length) {
