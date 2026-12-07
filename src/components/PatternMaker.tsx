@@ -79,8 +79,10 @@ function withPick(pd: PatternData, pick: { row: number; col: number }) {
 }
 
 const borderChoices = palette.colors.filter((c) => c.series === 'H' || c.code === KEYRING.borderCode)
-/** 윤곽선 색 고르기: 손도안에서 자주 쓰는 짙은 색들(데이터에 있는 것만) */
-const outlineChoices = ['H7', 'H16', 'H6', 'F11'].map((code) => palette.colors.find((c) => c.code === code)).filter((c): c is NonNullable<typeof c> => !!c)
+/** 윤곽선 색 고르기: 손도안에서 자주 쓰는 짙은 색들(데이터에 있는 것만). 이름은 공식 이름이 아니라 색을 설명하는 한글 */
+const outlineChoices = ([['H7', '검정'], ['H16', '아주 짙은 검정'], ['H6', '짙은 회색'], ['F11', '짙은 갈색']] as const)
+  .map(([code, label]) => ({ c: palette.colors.find((x) => x.code === code), label }))
+  .filter((o): o is { c: NonNullable<typeof o.c>; label: (typeof o)['label'] } => !!o.c)
 
 export function PatternMaker({ active }: { active: boolean }) {
   const [owned, setOwned] = useState<Set<string>>(readOwned)
@@ -513,8 +515,8 @@ export function PatternMaker({ active }: { active: boolean }) {
               {outlineCode && <span className="swatch" style={{ background: palette.colors.find((c) => c.code === outlineCode)?.hex }} aria-hidden="true" />}
               <select value={outlineCode} onChange={(e) => setOutlineCode(e.target.value)} aria-label="윤곽선 색">
                 <option value="">원본대로</option>
-                {outlineChoices.map((c) => (
-                  <option key={c.code} value={c.code}>{c.code} {c.nameZh}{owned.has(c.code) ? '' : ' (없는 색)'}</option>
+                {outlineChoices.map(({ c, label }) => (
+                  <option key={c.code} value={c.code}>{c.code} {label}{owned.has(c.code) ? '' : ' (없는 색)'}</option>
                 ))}
               </select>
             </label>
