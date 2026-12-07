@@ -3,6 +3,7 @@
  * 결과의 색은 전체 팔레트(colors) 위치로 맞춰 돌려준다.
  */
 import { redrawThinLines } from './thinLines'
+import { applyStyle } from './style'
 import type { EyeBox } from './pattern'
 import { deltaE2000, toLabPalette, type LabColor, type Rgb } from './color'
 import { finishKeyring } from './keyring'
@@ -24,6 +25,7 @@ import {
   removeSpecks,
   suggestLongSide,
   countColors,
+  findLoneCells,
   type LoneCell,
   type PatternOptions,
   type RgbaImage,
@@ -162,6 +164,15 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   const make = (map: number[]): PatternData => {
     const pal = map.map((i) => full[i])
     let res = buildPattern(cells, cols, rows, pal, opts, shine)
+    const codesAll = map.map((i) => fullCodes[i])
+    if (opts.style && (opts.style.outline || opts.style.shade)) {
+      const outline = opts.style.outline ? borderIndex(pal, codesAll, opts.style.outline, full, fullCodes) : -1
+      const styled = applyStyle(res.cells, cols, rows, pal, { outline, shade: opts.style.shade })
+      const counts = countColors(styled, pal.length)
+      let total = 0
+      counts.forEach((n) => { total += n })
+      res = { ...res, cells: styled, counts, total, lone: findLoneCells(styled, cols, rows) }
+    }
     if (!kr) return toGlobal(map, res)
     const codes = map.map((i) => fullCodes[i])
     const border = kr.border ? borderIndex(pal, codes, kr.border, full, fullCodes) : -1

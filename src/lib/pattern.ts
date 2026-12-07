@@ -1441,6 +1441,8 @@ export interface PatternOptions {
   /** 칸 색 정하기: average=영역 평균(사진에 유리), dominant=최다 색(그림의 회색 번짐 방지) */
   sampling: 'average' | 'dominant'
   /** 키링 모드: 있으면 longSide는 테두리·고리까지 포함한 전체 긴 변. 판 맞춤·그림에 맞춤은 쓰지 않는다 */
+  /** 스타일: 윤곽선 색 번호(null = 원본대로), 윤곽 안쪽 그림자 */
+  style?: { outline: string | null; shade: boolean }
   keyring?: {
     /** 테두리 색 번호(없으면 테두리 없음) */
     border: string | null

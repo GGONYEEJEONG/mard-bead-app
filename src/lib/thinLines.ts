@@ -20,6 +20,8 @@ export const THIN_LINE = {
   otherShare: 0.15,
   /** 선을 가로지르는 토막이 선 굵기의 이 배수 이하일 때만 칸을 고른다(선을 따라 길게 잘린 토막은 뺀다) */
   runCut: 1.6,
+  /** 도안 긴 변이 이 칸 수 이상이면 볼 빗금을 1칸 선으로 남긴다 */
+  hatchKeep: 40,
   /** 이 칸 수 이상 긴 선은 적어도 2칸 */
   twoCells: 1.5,
   /** 좌우 짝: 크기 차가 이 비율 이하 */
@@ -109,7 +111,8 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       for (let k = 0; k < outside.length; k++) out0 += outside[k]
       if (bw * bh - out0 >= 0.5 * bw * bh) continue
     }
-    // 분홍 볼 위 빗금은 normalizeDots가 지우거나 남긴 그대로 둔다(다시 그리면 볼에 선이 생긴다)
+    // 분홍 볼 위 빗금
+    let hatch = false
     {
       const pad = Math.max(1, Math.round(0.4 * cell))
       let n = 0, pink = 0
@@ -121,7 +124,11 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
           n++
           if (lab[0] >= 60 && lab[1] >= PIXEL_DEFAULTS.dotHatchA && lab[1] >= lab[2]) pink++
         }
-      if (n && pink >= PIXEL_DEFAULTS.dotHatchShare * n) continue
+      if (n && pink >= PIXEL_DEFAULTS.dotHatchShare * n) {
+        // 작은 도안에선 빗금을 지운 채 둔다. 큰 도안(긴 변 hatchKeep칸 이상)은 1칸 대각선 빗금으로 다시 그린다(손도안처럼)
+        if (Math.max(cols, rows) < THIN_LINE.hatchKeep) continue
+        hatch = true
+      }
     }
     // 선 굵기: 칸 열·행 가운데 줄이 선을 가로지르는 토막 길이의 중앙값
     const runs: Array<[number, number, number]> = [] // [가운데 x, 가운데 y, 길이]
@@ -181,11 +188,17 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       if (mine > 0 || (edgeMine > 0 && edge < 0.5 * area)) own.push(ci)
     }
     // 볼 빗금처럼 이미 지워진 선은 다시 그리지 않는다
-    if (!mineCells) continue
+    if (!mineCells && !hatch) continue
     // 선 색: 지금 이 선 칸들의 최다 색
     const ch0 = new Map<number, number>()
     for (const ci of own) ch0.set(out[ci], (ch0.get(out[ci]) ?? 0) + 1)
-    let color = out[own[0]], cn = 0
+    let color = own.length ? out[own[0]] : EMPTY, cn = 0
+    if (!own.length) {
+      // 지워진 빗금: 선 픽셀 평균 색
+      let r = 0, g = 0, b = 0
+      for (const i of px) { r += data[i * 4]; g += data[i * 4 + 1]; b += data[i * 4 + 2] }
+      color = (Math.round(r / px.length) << 16) | (Math.round(g / px.length) << 8) | Math.round(b / px.length)
+    }
     for (const [v, n] of ch0) if (n > cn) { cn = n; color = v }
     // 칸 열 가운데 세로줄과 칸 행 가운데 가로줄로 선을 잘라, 선을 가로지르는 짧은 토막(굵기의 runCut배 이하)의
     // 가운데가 든 칸을 고른다. 누운 선은 열마다, 선 선은 행마다 한 칸이라 1칸 굵기 픽셀아트 선이 된다
