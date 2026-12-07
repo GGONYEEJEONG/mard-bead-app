@@ -3,9 +3,10 @@ import { exportPatternPng, downloadBlob } from '../lib/exportPng'
 import { cropPixels, loadImageFile, type CropRect } from '../lib/loadImage'
 import { palette } from '../lib/palette'
 import { BOARD_MARGIN, gridSize, boardsNeeded, type PatternOptions } from '../lib/pattern'
-import { KEYRING } from '../lib/keyring'
+import { KEYRING, pad, placeHoleAt } from '../lib/keyring'
+import { rgbToLab } from '../lib/color'
 import { makePattern } from '../lib/patternClient'
-import type { RunResult } from '../lib/runPattern'
+import type { PatternData, RunResult } from '../lib/runPattern'
 import { BOARD_KEY, SETTINGS, approxCm, parseBoardCells } from '../lib/settings'
 import { summarize } from '../lib/summary'
 import { STORAGE_KEY, parseStored } from '../store/inventory'
@@ -60,7 +61,28 @@ interface Made {
 type Which = 'mine' | 'recommended'
 type Purpose = 'wall' | 'keyring'
 const PURPOSE_LABEL: Record<Purpose, string> = { wall: '벽 부착', keyring: '키링' }
+/** 고리 고르기 화면에서 몸통 둘레에 두는 빈칸 */
+const PICK_PAD = 3
+/** 어두운 비즈(눈·입·윤곽선 색) */
+const darkBead = palette.colors.map((c) => rgbToLab(c.rgb)[0] < 40)
+const isDarkBead = (v: number) => darkBead[v]
+
+/** 고른 자리에 구멍을 낸 키링 도안(못 붙이면 null) */
+function withPick(pd: PatternData, pick: { row: number; col: number }) {
+  if (!pd.body || pd.tabColor === undefined) return null
+  const h = placeHoleAt(pd.body, pick.row, pick.col, pd.tabColor, isDarkBead)
+  if (h.tooFar) return null
+  const counts = new Int32Array(pd.counts.length)
+  let total = 0
+  for (const v of h.cells) if (v !== -1) { counts[v]++; total++ }
+  return { data: { ...pd, cells: h.cells, cols: h.cols, rows: h.rows, hole: h.hole, counts, total } as PatternData, off: [h.offRow, h.offCol] as const, face: h.face }
+}
+
 const borderChoices = palette.colors.filter((c) => c.series === 'H' || c.code === KEYRING.borderCode)
+/** 윤곽선 색 고르기: 손도안에서 자주 쓰는 짙은 색들(데이터에 있는 것만). 이름은 공식 이름이 아니라 색을 설명하는 한글 */
+const outlineChoices = ([['H7', '검정'], ['H16', '아주 짙은 검정'], ['H6', '짙은 회색'], ['F11', '짙은 갈색']] as const)
+  .map(([code, label]) => ({ c: palette.colors.find((x) => x.code === code), label }))
+  .filter((o): o is { c: NonNullable<typeof o.c>; label: (typeof o)['label'] } => !!o.c)
 
 export function PatternMaker({ active }: { active: boolean }) {
   const [owned, setOwned] = useState<Set<string>>(readOwned)
@@ -73,7 +95,13 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [border, setBorder] = useState(true)
   const [borderCode, setBorderCode] = useState<string>(KEYRING.borderCode)
   const [hook, setHook] = useState(true)
-  const [hookShift, setHookShift] = useState(0)
+  /** 스타일: 윤곽선 색('' = 원본대로), 윤곽 안쪽 그림자 */
+  const [outlineCode, setOutlineCode] = useState('')
+  const [shade, setShade] = useState(false)
+  /** 사용자가 고른 고리 자리(몸통 격자 기준), null = 자동 */
+  const [pick, setPick] = useState<{ row: number; col: number } | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [pickMsg, setPickMsg] = useState('')
   const [custom, setCustom] = useState('120')
   const [maxColors, setMaxColors] = useState<number>(0)
   const [cleanLone, setCleanLone] = useState(true)
@@ -181,7 +209,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [cols, rows] = gridSize(Math.max(1, crop.w), Math.max(1, crop.h), longSide)
   const boards = boardsNeeded(cols, rows, boardCells)
 
-  const make = async (shift = hookShift) => {
+  const make = async () => {
     if (!source) return
     setBusy(true)
     setError('')
@@ -190,9 +218,10 @@ export function PatternMaker({ active }: { active: boolean }) {
       const options: PatternOptions = keyring
         ? {
             longSide: keyLong, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim,
-            keyring: { border: border ? borderCode : null, hook, hookShift: shift },
+            keyring: { border: border ? borderCode : null, hook, hookShift: 0 },
+            style: { outline: outlineCode || null, shade },
           }
-        : { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0, fillBoard, autoFit: sizeKey === 'fit' }
+        : { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0, fillBoard, autoFit: sizeKey === 'fit', style: { outline: outlineCode || null, shade } }
       const ownedNow = readOwned()
       setOwned(ownedNow)
       const result = await makePattern(pixels, options, [...ownedNow])
@@ -214,13 +243,13 @@ export function PatternMaker({ active }: { active: boolean }) {
           originalUrl: blob ? URL.createObjectURL(blob) : '',
         }
       })
-      // 고리만 옮겨 다시 만들 땐 보던 탭·자리를 그대로 둔다
-      if (shift === hookShift) {
-        setWhich(result.mine ? 'mine' : 'recommended')
-        setShowOriginal(false)
-        setScreen('result')
-        topRef.current?.scrollIntoView({ block: 'start' })
-      }
+      setPick(null)
+      setPicking(false)
+      setPickMsg('')
+      setWhich(result.mine ? 'mine' : 'recommended')
+      setShowOriginal(false)
+      setScreen('result')
+      topRef.current?.scrollIntoView({ block: 'start' })
     } catch (e) {
       setError(`도안을 만들지 못했어요. ${(e as Error).message}`)
     } finally {
@@ -228,7 +257,30 @@ export function PatternMaker({ active }: { active: boolean }) {
     }
   }
 
-  const view = made ? (which === 'mine' && made.result.mine ? made.result.mine : made.result.recommended) : null
+  const rawView = made ? (which === 'mine' && made.result.mine ? made.result.mine : made.result.recommended) : null
+  // 고리 자리를 직접 골랐으면 그 자리에 구멍(두 도안 모두 같은 자리)
+  const picked = useMemo(() => (rawView && pick && made?.purpose === 'keyring' ? withPick(rawView, pick) : null), [rawView, pick, made])
+  const view = picked ? picked.data : rawView
+  /** 고르기 화면: 고리 붙이기 전 몸통(+ 고른 구멍)에 사방 빈칸 */
+  const pickGrid = useMemo(() => {
+    if (!picking || !rawView?.body) return null
+    const base = picked ? { cells: picked.data.cells, cols: picked.data.cols, rows: picked.data.rows } : rawView.body
+    const g = pad(base, PICK_PAD)
+    const off = picked ? picked.off : ([0, 0] as const)
+    const hole = picked?.data.hole ? { row: picked.data.hole.row + PICK_PAD, col: picked.data.hole.col + PICK_PAD } : null
+    return { ...g, hole, off }
+  }, [picking, rawView, picked])
+  const onPickCell = (r: number, c: number) => {
+    if (!pickGrid || !rawView) return
+    const next = { row: r - PICK_PAD + pickGrid.off[0], col: c - PICK_PAD + pickGrid.off[1] }
+    const res = withPick(rawView, next)
+    if (!res) {
+      setPickMsg('몸통에서 너무 멀어요. 몸통 가까이 골라 주세요.')
+      return
+    }
+    setPick(next)
+    setPickMsg(res.face ? '구멍이 표정에 닿아서 눈·입이 가려질 수 있어요.' : '')
+  }
   const summary = useMemo(
     () => (made && view ? summarize(view, view.cols, view.rows, palette.colors, made.owned, made.boardCells, 6, made.inset) : null),
     [made, view],
@@ -303,21 +355,6 @@ export function PatternMaker({ active }: { active: boolean }) {
       <CropBox src={source.url} imgW={source.canvas.width} imgH={source.canvas.height} rect={crop} onChange={setCrop} />
       <p className="hint">네모 안을 끌면 이동, 모서리를 끌면 크기 조절, 바깥을 끌면 새로 그려요.</p>
     </section>
-  )
-
-  /** 고리 자리 좌우로 옮기기(결과가 있으면 바로 다시 만든다) */
-  const moveHook = (d: number) => {
-    const next = hookShift + d
-    setHookShift(next)
-    if (made?.purpose === 'keyring') void make(next)
-  }
-  const hookMover = (
-    <span className="hook-move">
-      <button type="button" className="btn small" aria-label="고리 왼쪽으로" onClick={() => moveHook(-1)} disabled={busy}>◀</button>
-      <span className="hook-pos">{hookShift === 0 ? '자동' : hookShift < 0 ? `왼쪽 ${-hookShift}칸` : `오른쪽 ${hookShift}칸`}</span>
-      <button type="button" className="btn small" aria-label="고리 오른쪽으로" onClick={() => moveHook(1)} disabled={busy}>▶</button>
-      {hookShift !== 0 && <button type="button" className="link-btn" onClick={() => moveHook(-hookShift)} disabled={busy}>자동</button>}
-    </span>
   )
 
   const hasResult = !!made && !!view && !!summary
@@ -468,11 +505,28 @@ export function PatternMaker({ active }: { active: boolean }) {
                   <span className="switch-track" aria-hidden="true" />
                   고리 자리
                 </label>
-                {hook && hookMover}
               </div>
               {!hook && <p className="hint">고리 없이 자석·브로치용으로 만들어요.</p>}
             </>
           )}
+          <div className="field-row">
+            <label className="field border-pick">
+              <span style={{ whiteSpace: 'nowrap' }}>윤곽선 색</span>
+              {outlineCode && <span className="swatch" style={{ background: palette.colors.find((c) => c.code === outlineCode)?.hex }} aria-hidden="true" />}
+              <select value={outlineCode} onChange={(e) => setOutlineCode(e.target.value)} aria-label="윤곽선 색">
+                <option value="">원본대로</option>
+                {outlineChoices.map(({ c, label }) => (
+                  <option key={c.code} value={c.code}>{c.code} {label}{owned.has(c.code) ? '' : ' (없는 색)'}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="switch">
+            <input type="checkbox" checked={shade} onChange={(e) => setShade(e.target.checked)} />
+            <span className="switch-track" aria-hidden="true" />
+            윤곽 안쪽 그림자
+          </label>
+          {shade && <p className="hint">윤곽선 바로 안쪽 한 줄을 같은 계열의 조금 진한 색으로 칠해 입체감을 내요. 색이 한두 개 늘 수 있어요.</p>}
           <label className="switch">
             <input type="checkbox" checked={removeBg} onChange={(e) => setRemoveBg(e.target.checked)} />
             <span className="switch-track" aria-hidden="true" />
@@ -575,11 +629,23 @@ export function PatternMaker({ active }: { active: boolean }) {
           {made.purpose === 'keyring' && r.rectangle && (
             <p className="notice">배경이 지워지지 않았어요. 자르기로 캐릭터만 남기면 더 예뻐요.</p>
           )}
+          {made.purpose === 'keyring' && hook && rawView?.body && (
+            <div className="row-actions">
+              <span>고리 위치 <b>{pick ? '직접 고름' : '자동'}</b></span>
+              {pick && !picking && <button type="button" className="link-btn" onClick={() => { setPick(null); setPickMsg('') }}>자동으로</button>}
+              <button type="button" className={picking ? 'btn small primary-solid' : 'btn small'} onClick={() => { setPicking((p) => !p); setPickMsg('') }}>
+                {picking ? '완료' : '고리 자리 고르기'}
+              </button>
+            </div>
+          )}
+          {picking && <p className="notice">도안에서 고리를 달 칸을 눌러 주세요. 그림 안쪽을 누르면 그 칸에 구멍을 내고, 바깥을 누르면 고리 탭을 붙여요.</p>}
+          {pickMsg && <p className="notice">{pickMsg}</p>}
           <PatternGrid
-            cols={view.cols}
-            rows={view.rows}
-            hole={view.hole}
-            cells={view.cells}
+            cols={pickGrid ? pickGrid.cols : view.cols}
+            rows={pickGrid ? pickGrid.rows : view.rows}
+            hole={pickGrid ? pickGrid.hole : view.hole}
+            cells={pickGrid ? pickGrid.cells : view.cells}
+            onCellTap={pickGrid ? onPickCell : undefined}
             colors={palette.colors}
             boardCells={made.boardCells}
             inset={made.inset}
@@ -629,12 +695,6 @@ export function PatternMaker({ active }: { active: boolean }) {
               </>
             )}
           </section>
-          {made.purpose === 'keyring' && hook && view.hole && (
-            <div className="row-actions">
-              <span>고리 위치</span>
-              {hookMover}
-            </div>
-          )}
 
           {which === 'recommended' && summary.missing.length > 0 && (
             <section className="card">

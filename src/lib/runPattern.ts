@@ -2,6 +2,9 @@
  * 사진 한 장 → '내 색 도안'과 '추천 색 도안'을 한 번에 만든다. Worker와 테스트에서 같이 쓴다.
  * 결과의 색은 전체 팔레트(colors) 위치로 맞춰 돌려준다.
  */
+import { redrawThinLines } from './thinLines'
+import { applyStyle } from './style'
+import type { EyeBox } from './pattern'
 import { deltaE2000, toLabPalette, type LabColor, type Rgb } from './color'
 import { finishKeyring } from './keyring'
 import {
@@ -22,6 +25,7 @@ import {
   removeSpecks,
   suggestLongSide,
   countColors,
+  findLoneCells,
   type LoneCell,
   type PatternOptions,
   type RgbaImage,
@@ -41,6 +45,9 @@ export interface PatternData {
   rows: number
   /** 키링 고리 빈칸 자리 */
   hole?: { row: number; col: number } | null
+  /** 키링: 고리 붙이기 전 몸통(전체 팔레트 위치)과 고리 색 — 고리 자리를 직접 고를 때 */
+  body?: { cells: Int16Array; cols: number; rows: number }
+  tabColor?: number
   /** 칸마다 전체 팔레트 위치(EMPTY=빈칸) */
   cells: Int16Array
   /** 전체 팔레트 위치별 개수 */
@@ -125,7 +132,11 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   const darkL = pickDarkL(src)
   let sampled = opts.sampling === 'dominant' ? downsampleLines(src, gc, gr, darkL) : downsample(src, gc, gr)
   // 눈·점은 크기를 고르게(두 눈 짝짝이 방지)
-  if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr, darkL)
+  const shine = new Set<number>()
+  const eyes: EyeBox[] = []
+  if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr, darkL, shine, eyes)
+  // 짧고 가는 선(입·감은 눈·움직임 선)은 1칸 굵기로 다시 그리고, 그 칸은 외톨이 정리에서 지킨다
+  if (opts.sampling === 'dominant') sampled = redrawThinLines(src, sampled, gc, gr, darkL, shine, { eyes, joinCorners: !!kr })
   // 가장자리 빈 줄은 잘라 낸다(그림이 절반 미만인 가장자리 칸)
   const trimmed = trimEmptyCells(sampled, gc, gr)
   let cells = trimmed.cells
@@ -152,7 +163,16 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   /** 한 팔레트로 도안 만들기(키링이면 마무리까지) */
   const make = (map: number[]): PatternData => {
     const pal = map.map((i) => full[i])
-    let res = buildPattern(cells, cols, rows, pal, opts)
+    let res = buildPattern(cells, cols, rows, pal, opts, shine)
+    const codesAll = map.map((i) => fullCodes[i])
+    if (opts.style && (opts.style.outline || opts.style.shade)) {
+      const outline = opts.style.outline ? borderIndex(pal, codesAll, opts.style.outline, full, fullCodes) : -1
+      const styled = applyStyle(res.cells, cols, rows, pal, { outline, shade: opts.style.shade })
+      const counts = countColors(styled, pal.length)
+      let total = 0
+      counts.forEach((n) => { total += n })
+      res = { ...res, cells: styled, counts, total, lone: findLoneCells(styled, cols, rows) }
+    }
     if (!kr) return toGlobal(map, res)
     const codes = map.map((i) => fullCodes[i])
     const border = kr.border ? borderIndex(pal, codes, kr.border, full, fullCodes) : -1
@@ -160,7 +180,7 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
     if (border >= 0 && opts.maxColors > 0 && !res.counts[border]) {
       let used = 0
       res.counts.forEach((n) => { if (n) used++ })
-      if (used >= opts.maxColors) res = buildPattern(cells, cols, rows, pal, { ...opts, maxColors: opts.maxColors - 1 })
+      if (used >= opts.maxColors) res = buildPattern(cells, cols, rows, pal, { ...opts, maxColors: opts.maxColors - 1 }, shine)
     }
     const k = finishKeyring({ cells: res.cells, cols, rows }, pal, { border, hook: kr.hook, hookShift: kr.hookShift })
     bigPieces = Math.max(bigPieces ?? 0, k.bigPieces)
@@ -170,6 +190,10 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
     counts.forEach((n) => { total += n })
     const out = toGlobal(map, { cols: k.cols, rows: k.rows, cells: k.cells, counts, total, cleaned: res.cleaned, lone: [] })
     out.hole = k.hole
+    const bc = new Int16Array(k.body.cells.length)
+    for (let i = 0; i < bc.length; i++) bc[i] = k.body.cells[i] === EMPTY ? EMPTY : map[k.body.cells[i]]
+    out.body = { cells: bc, cols: k.body.cols, rows: k.body.rows }
+    out.tabColor = map[k.tabColor]
     return out
   }
 
