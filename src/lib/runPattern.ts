@@ -131,8 +131,8 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   // 눈·점은 크기를 고르게(두 눈 짝짝이 방지)
   const shine = new Set<number>()
   if (opts.sampling === 'dominant') sampled = normalizeDots(src, sampled, gc, gr, darkL, shine)
-  // 짧고 가는 선(입·감은 눈·움직임 선)은 1칸 굵기로 다시 그린다
-  if (opts.sampling === 'dominant') sampled = redrawThinLines(src, sampled, gc, gr, darkL)
+  // 짧고 가는 선(입·감은 눈·움직임 선)은 1칸 굵기로 다시 그리고, 그 칸은 외톨이 정리에서 지킨다
+  if (opts.sampling === 'dominant') sampled = redrawThinLines(src, sampled, gc, gr, darkL, shine)
   // 가장자리 빈 줄은 잘라 낸다(그림이 절반 미만인 가장자리 칸)
   const trimmed = trimEmptyCells(sampled, gc, gr)
   let cells = trimmed.cells

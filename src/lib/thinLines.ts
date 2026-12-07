@@ -13,13 +13,15 @@ export const THIN_LINE = {
   /** 이 칸 수(긴 쪽)보다 긴 선은 다시 그리지 않는다(윤곽선·머리카락) */
   maxCells: 8,
   /** 이보다 짧은 선(칸 수)은 그대로 둔다 */
-  minCells: 1.2,
+  minCells: 0.8,
   /** 평균 굵기가 칸의 이 배수 이하인 선만 */
   maxWidth: 1.0,
   /** 다른 어두운 픽셀이 칸의 이 비율 이상이면 그 칸은 건드리지 않는다(다른 선·눈과 겹친 칸) */
   otherShare: 0.15,
   /** 선을 가로지르는 토막이 선 굵기의 이 배수 이하일 때만 칸을 고른다(선을 따라 길게 잘린 토막은 뺀다) */
   runCut: 1.6,
+  /** 이 칸 수 이상 긴 선은 적어도 2칸 */
+  twoCells: 1.5,
   /** 좌우 짝: 크기 차가 이 비율 이하 */
   pairSize: 0.3,
   /** 좌우 짝: 높이 차가 이 칸 수 이하 */
@@ -28,7 +30,11 @@ export const THIN_LINE = {
   pairIoU: 0.3,
 }
 
-export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number): Int32Array {
+/**
+ * protect를 주면 다시 그린 선 칸은 선 색과 거의 같은(파랑 1 차이) 표시 색으로 칠하고 그 색을 protect에 넣는다.
+ * 도안 만들기에서 외톨이 정리가 모서리로만 이어진 1칸 선을 지우지 않게 지키는 용도(같은 비즈로 맞춰진다)
+ */
+export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number, protect?: Set<number>): Int32Array {
   const { width: w, height: h, data } = img
   const cw = w / cols, ch = h / rows, cell = Math.min(cw, ch)
   const dark = new Uint8Array(w * h)
@@ -78,7 +84,29 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
     const longC = Math.max(bw / cw, bh / ch)
     if (longC > THIN_LINE.maxCells || longC < THIN_LINE.minCells) continue
     // 동그랗게 꽉 찬 덩어리는 점(눈)
-    if (Math.max(bw, bh) <= 1.6 * Math.min(bw, bh) && px.length >= 0.5 * bw * bh) continue
+    // 구멍(반짝임)까지 채운 넓이로 본다: 반짝임 든 눈은 고리 모양이라 픽셀만 세면 선처럼 보인다
+    if (Math.max(bw, bh) <= 1.6 * Math.min(bw, bh)) {
+      const outside = new Uint8Array(bw * bh)
+      const q: number[] = []
+      for (let yy = 0; yy < bh; yy++) for (let xx = 0; xx < bw; xx++) {
+        if (yy && yy < bh - 1 && xx && xx < bw - 1) continue
+        if (label[(y0 + yy) * w + x0 + xx] !== cid) { outside[yy * bw + xx] = 1; q.push(yy * bw + xx) }
+      }
+      while (q.length) {
+        const t = q.pop()!, xx = t % bw, yy = (t - xx) / bw
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = xx + dx, ny = yy + dy
+          if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue
+          const u = ny * bw + nx
+          if (outside[u] || label[(y0 + ny) * w + x0 + nx] === cid) continue
+          outside[u] = 1
+          q.push(u)
+        }
+      }
+      let out0 = 0
+      for (let k = 0; k < outside.length; k++) out0 += outside[k]
+      if (bw * bh - out0 >= 0.5 * bw * bh) continue
+    }
     // 분홍 볼 위 빗금은 normalizeDots가 지우거나 남긴 그대로 둔다(다시 그리면 볼에 선이 생긴다)
     {
       const pad = Math.max(1, Math.round(0.4 * cell))
@@ -194,6 +222,13 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       for (let a = prev.get(hit)!; a >= 0 && !seen.has(a); a = prev.get(a)!) pick.add(a)
       // 이어진 고른 칸은 seen에 들어가 다음 바퀴에서 다시 본다
     }
+    // 1.5칸 넘게 긴 선은 적어도 2칸(짧은 눈썹이 점 1칸이 되지 않게): 선 픽셀이 가장 많이 든 옆 칸을 더한다
+    if (pick.size === 1 && longC >= THIN_LINE.twoCells) {
+      const a = [...pick][0]
+      let best = -1, bn = 0
+      for (const [k, n] of cover) if (k !== a && near8(a, k) && n > bn) { bn = n; best = k }
+      if (best >= 0) pick.add(best)
+    }
     items.push({ cid, px, x0, y0, x1, y1, own, pick, color })
   }
   // 좌우 짝(두 감은 눈·두 눈썹처럼 크기·높이가 비슷하고 거울·같은 모양)은 칸이 더 많은 쪽 모양을 그대로(거울이면 뒤집어) 써서 길이를 맞춘다
@@ -212,12 +247,15 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
   for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) {
     const A = items[a], B = items[b]
     const aw = A.x1 - A.x0 + 1, ah = A.y1 - A.y0 + 1, bw = B.x1 - B.x0 + 1, bh = B.y1 - B.y0 + 1
-    if (Math.abs(aw - bw) > THIN_LINE.pairSize * Math.max(aw, bw) || Math.abs(ah - bh) > THIN_LINE.pairSize * Math.max(ah, bh)) continue
+    // 크기 차는 비율(pairSize) 또는 반 칸까지 허용(아주 작은 눈썹은 1~2픽셀 차이도 비율로는 크다)
+    if (Math.abs(aw - bw) > Math.max(THIN_LINE.pairSize * Math.max(aw, bw), 0.5 * cw) || Math.abs(ah - bh) > Math.max(THIN_LINE.pairSize * Math.max(ah, bh), 0.5 * ch)) continue
     if (Math.abs((A.y0 + A.y1) - (B.y0 + B.y1)) / 2 > THIN_LINE.pairRows * ch) continue
     if (Math.abs((A.x0 + A.x1) - (B.x0 + B.x1)) / 2 < Math.max(aw, bw)) continue
     const sa = shape(A, false), same = iou(sa, shape(B, false)), mir = iou(sa, shape(B, true))
     const best = Math.max(same, mir)
-    if (best >= THIN_LINE.pairIoU) pairs.push([a, b, best, mir > same])
+    // 2칸 안팎의 아주 짧은 선(눈썹 등)은 모양 비교가 의미 없어 크기·높이만 맞으면 짝
+    const tiny = Math.max(aw, bw) <= 2 * cw && Math.max(ah, bh) <= 2 * ch
+    if (best >= THIN_LINE.pairIoU || tiny) pairs.push([a, b, best, mir > same])
   }
   pairs.sort((p, q) => q[2] - p[2])
   const used = new Set<number>()
@@ -266,24 +304,6 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       break
     }
   }
-  // 모서리로만 닿은 선 칸 사이는 1칸 메워 변으로 잇는다(모서리로만 닿은 비즈는 외톨이로 정리되고 다려도 약하다).
-  // 두 후보 중 원래 선 픽셀이 더 많이 든 칸으로
-  for (const it of items) {
-    const cov = new Map<number, number>()
-    for (const i of it.px) { const x = i % w, y = (i - x) / w; const k = Math.min(rows - 1, Math.floor(y / ch)) * cols + Math.min(cols - 1, Math.floor(x / cw)); cov.set(k, (cov.get(k) ?? 0) + 1) }
-    const add: number[] = []
-    for (const a of it.pick) {
-      const r = Math.floor(a / cols), c = a % cols
-      for (const dc of [-1, 1]) {
-        const rr = r + 1, cc = c + dc
-        if (rr >= rows || cc < 0 || cc >= cols || !it.pick.has(rr * cols + cc)) continue
-        const p1 = r * cols + cc, p2 = rr * cols + c
-        if (it.pick.has(p1) || it.pick.has(p2) || add.includes(p1) || add.includes(p2)) continue
-        add.push((cov.get(p1) ?? 0) >= (cov.get(p2) ?? 0) ? p1 : p2)
-      }
-    }
-    for (const k of add) it.pick.add(k)
-  }
   if ((globalThis as { DBG?: boolean }).DBG) console.log(JSON.stringify(items.map((t) => ({ x0: t.x0, y0: t.y0, own: t.own.map((i) => [Math.floor(i / cols), i % cols]), pick: [...t.pick].map((i) => [Math.floor(i / cols), i % cols]) }))), JSON.stringify(pairs))
   for (const it of items) {
     const { own, pick } = it
@@ -310,6 +330,10 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       else if (best !== EMPTY) out[ci] = best
     }
   }
-  for (const it of items) for (const ci of it.pick) if (out[ci] !== EMPTY || it.free) out[ci] = it.color
+  for (const it of items) {
+    const v = protect ? it.color ^ 1 : it.color
+    protect?.add(v)
+    for (const ci of it.pick) if (out[ci] !== EMPTY || it.free) out[ci] = v
+  }
   return out
 }

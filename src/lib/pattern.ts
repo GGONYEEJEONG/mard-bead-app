@@ -423,7 +423,7 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
     }
     const bw = x1 - x0 + 1, bh = y1 - y0 + 1
     // 동그란 점: 칸 0.6~dotMaxCells개 크기, 가로세로 비슷, 상자를 많이 채움(원은 약 0.79)
-    if (bw <= maxSideHole && bh <= maxSideHole && Math.max(bw, bh) >= 0.4 * cell && Math.max(bw, bh) <= 1.6 * Math.min(bw, bh)) {
+    if (bw <= maxSideHole && bh <= maxSideHole && Math.max(bw, bh) >= PIXEL_DEFAULTS.dotPairMin * cell && Math.max(bw, bh) <= 1.6 * Math.min(bw, bh)) {
       // 눈동자 속 흰 반짝임처럼 덩어리에 둘러싸인 구멍: 상자 가장자리에서 닿지 않는 밝은 픽셀
       const inBox = new Uint8Array(bw * bh) // 1 = 바깥과 이어짐
       const q: number[] = []
@@ -544,7 +544,15 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
     dots.forEach((e, ei) => { if (!e.erase && Math.abs(diams[ei] - diams[di]) <= PIXEL_DEFAULTS.dotSameDiam * Math.max(diams[ei], diams[di])) { sum += diams[ei]; cnt++ } })
     const diam = cnt ? sum / cnt : diams[di]
     // 칸의 dotMinCells배보다 작은 점(예: 눈 옆 작은 점)은 지운다: 1칸으로 키우면 눈과 붙어 짝짝이로 보인다
-    const s = d.erase || diam < PIXEL_DEFAULTS.dotMinCells * cell ? 0 : Math.max(1, Math.round(diam / cell))
+    // 작은 점이라도 크기·높이가 비슷한 짝 점이 옆에 있으면(작은 캐릭터의 두 눈) 1칸으로 남긴다
+    const ex = (d.sx + d.hx) / (d.area + d.hole), ey = (d.sy + d.hy) / (d.area + d.hole)
+    const twin = !d.erase && diam < PIXEL_DEFAULTS.dotMinCells * cell && dots.some((e, ei) => {
+      if (ei === di || e.erase || Math.abs(diams[ei] - diams[di]) > 0.4 * Math.max(diams[ei], diams[di])) return false
+      const fx = (e.sx + e.hx) / (e.area + e.hole), fy = (e.sy + e.hy) / (e.area + e.hole)
+      const dx = Math.abs(fx - ex)
+      return Math.abs(fy - ey) <= 0.8 * cell && dx >= 1.5 * cell && dx <= 6 * cell
+    })
+    const s = d.erase || (diam < PIXEL_DEFAULTS.dotMinCells * cell && !twin) ? 0 : Math.max(1, Math.round(diam / cell))
     // 4칸 이상은 네 귀퉁이를 비워 동그랗게
     const inDot = (r: number, c: number) => {
       if (r < r0 || r >= r0 + s || c < c0 || c >= c0 + s) return false
@@ -1270,6 +1278,8 @@ export const PIXEL_DEFAULTS = {
   dotHoleUniform: 0.5,
   /** 반짝임 색과 같은 색으로 볼 거리(ΔE76) */
   dotShineDE: 12,
+  /** 이보다 작은(칸 대비) 점은 아예 점으로 보지 않는다. 그 사이 크기는 짝 점이 있을 때만 1칸 */
+  dotPairMin: 0.3,
   /** 눈·점 고르게: 지름이 칸의 이 배수보다 작은 점은 지운다 */
   dotMinCells: 0.75,
   /** 눈·점 고르게: 구멍(반짝임)이 이 비율 이상이면 반짝임 칸 1개를 남긴다 */
