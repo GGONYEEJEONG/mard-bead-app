@@ -45,7 +45,7 @@ export const THIN_LINE = {
  * 위 칸 줄에 끝·볼록, 그 아래 줄에 골을 두는 ω/v 픽셀 모양을 만든다. 오르내림이 없으면(가로선) null
  */
 function mouthShape(px: number[], x0: number, x1: number, w: number, cw: number, ch: number, cols: number, rows: number):
-  { cells: Set<number>; valleyRow: number } | null {
+  { cells: Set<number>; valleyRow: number; turns: Array<{ x: number; col: number }> } | null {
   const n = x1 - x0 + 1
   const top = new Array<number>(n).fill(Infinity)
   for (const i of px) { const x = i % w, y = (i - x) / w; if (y < top[x - x0]) top[x - x0] = y }
@@ -84,18 +84,21 @@ function mouthShape(px: number[], x0: number, x1: number, w: number, cw: number,
   const valleyRow = peakRow + 1
   const cells = new Set<number>()
   let prevCol = -1, prevRow = -1
-  for (const e of ext) {
+  const turns: Array<{ x: number; col: number }> = []
+  for (const [ei, e] of ext.entries()) {
     let c = Math.min(cols - 1, Math.floor((x0 + e.i + 0.5) / cw))
     if (c <= prevCol) c = Math.min(cols - 1, prevCol + 1)
     const r = e.up ? peakRow : valleyRow
     // 사이가 벌어지면 골 줄로 메운다(‿ 모양 바닥)
     if (prevCol >= 0) for (let cc = prevCol + 1; cc < c; cc++) cells.add(valleyRow * cols + cc)
     cells.add(r * cols + c)
+    // 양끝이 아닌 꺾임(가운데 볼록·골짜기): 꼬리가 어디서 내려오는지 맞출 때 쓴다
+    if (ei > 0 && ei < ext.length - 1) turns.push({ x: x0 + e.i + 0.5, col: c })
     prevCol = c
     prevRow = r
   }
   void prevRow
-  return { cells, valleyRow }
+  return { cells, valleyRow, turns }
 }
 
 export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number, rows: number, darkL: number, protect?: Set<number>,
@@ -421,7 +424,20 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       const m = mouthShape(it.px, it.x0, it.x1, w, cw, ch, cols, rows)
       if (!m) continue
       // 꼬리: 원래 고른 칸 중 ω 아래 줄보다 아래 칸
-      const tail = [...it.pick].filter((k) => Math.floor(k / cols) > m.valleyRow)
+      let tail = [...it.pick].filter((k) => Math.floor(k / cols) > m.valleyRow)
+      // 꼬리는 원본에서 꼬리가 내려오는 자리(가장 가까운 골짜기나 가운데 볼록) 바로 밑에 붙인다. 1칸 이내로 어긋났을 때만 옮긴다
+      if (tail.length && m.turns.length) {
+        const below = it.px.filter((i) => Math.floor(i / w) >= (m.valleyRow + 1) * ch)
+        if (below.length) {
+          const ty = Math.min(...below.map((i) => Math.floor(i / w)))
+          const head = below.filter((i) => Math.floor(i / w) < ty + 0.5 * cell)
+          const tx = head.reduce((t, i) => t + (i % w), 0) / head.length + 0.5
+          const near = m.turns.reduce((a, b) => (Math.abs(b.x - tx) < Math.abs(a.x - tx) ? b : a))
+          const topT = tail.reduce((a, b) => (Math.floor(b / cols) < Math.floor(a / cols) ? b : a))
+          const sh = near.col - (topT % cols)
+          if (sh !== 0 && Math.abs(sh) <= 1) tail = tail.map((k) => k + sh)
+        }
+      }
       const next = new Set(m.cells)
       for (const k of tail) next.add(k)
       if (tail.length) {

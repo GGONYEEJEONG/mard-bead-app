@@ -567,7 +567,18 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
       const er = r === r0 || r === r0 + s - 1, ec = c === c0 || c === c0 + s - 1
       return !(er && ec)
     }
-    const cx = (d.sx + d.hx) / (d.area + d.hole) / cw, cy = (d.sy + d.hy) / (d.area + d.hole) / ch
+    const cx = (d.sx + d.hx) / (d.area + d.hole) / cw
+    // 두 눈(크기 비슷·높이 비슷·옆으로 떨어진 짝 점)은 두 높이의 평균에 놓아 일자로 맞춘다.
+    // 반짝임 구멍 자리가 좌우 눈에서 달라 무게중심이 조금 어긋나면 칸으로 반올림할 때 한 칸 차이가 나던 문제
+    let cyPx = ey
+    const mate = d.erase ? -1 : dots.findIndex((e, ei) => {
+      if (ei === di || e.erase || Math.abs(diams[ei] - diams[di]) > PIXEL_DEFAULTS.dotSameDiam * Math.max(diams[ei], diams[di])) return false
+      const fx = (e.sx + e.hx) / (e.area + e.hole), fy = (e.sy + e.hy) / (e.area + e.hole)
+      const dx = Math.abs(fx - ex)
+      return Math.abs(fy - ey) <= PIXEL_DEFAULTS.eyeLevelCells * cell && dx >= 1.5 * cell && dx <= 12 * cell
+    })
+    if (mate >= 0) { const e = dots[mate]; cyPx = (ey + (e.sy + e.hy) / (e.area + e.hole)) / 2 }
+    const cy = cyPx / ch
     let c0 = s ? Math.min(cols - s, Math.max(0, Math.round(cx - s / 2))) : -1
     let r0 = s ? Math.min(rows - s, Math.max(0, Math.round(cy - s / 2))) : -1
     // 작은 눈(3칸 이하)이 한쪽에서만 다른 선(머리카락 끝 등)에 맞닿으면 반대쪽으로 1칸 옮긴다.
@@ -1333,6 +1344,8 @@ export const PIXEL_DEFAULTS = {
   dotHoleUniform: 0.5,
   /** 반짝임 색과 같은 색으로 볼 거리(ΔE76) */
   dotShineDE: 12,
+  /** 두 눈 높이 차가 이 칸 수 이하면 같은 높이(일자)로 맞춘다 */
+  eyeLevelCells: 0.8,
   /** 이보다 작은(칸 대비) 점은 아예 점으로 보지 않는다. 그 사이 크기는 짝 점이 있을 때만 1칸 */
   dotPairMin: 0.3,
   /** 눈·점 고르게: 지름이 칸의 이 배수보다 작은 점은 지운다 */
