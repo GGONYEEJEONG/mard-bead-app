@@ -106,7 +106,7 @@ describe('runPattern', () => {
     expect(r.bigPieces).toBe(1)
   })
   it('분홍 볼 위 굵고 짧은 빗금은 칸이 작아도 지운다', () => {
-    // 200×200 크림 바탕, 가운데 분홍 볼, 볼 위에 굵기 5px·길이 16px 빗금 3개(한 칸 약 7px)
+    // 200×200 크림 바탕, 가운데 분홍 볼, 볼 위에 굵기 7px·길이 16px 빗금 3개(한 칸 약 7px)
     const w = 200, data = new Uint8ClampedArray(w * w * 4)
     for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
       const pink = (x - 100) ** 2 + (y - 100) ** 2 < 40 ** 2
@@ -114,12 +114,13 @@ describe('runPattern', () => {
       for (const sx of [78, 96, 114]) {
         // 기울어진 짧은 선: 위 오른쪽 → 아래 왼쪽
         const t = y - 92
-        if (t >= 0 && t < 16 && Math.abs(x - (sx + 6 - t * 0.4)) < 2.5) rgb = [20, 15, 15]
+        if (t >= 0 && t < 16 && Math.abs(x - (sx + 6 - t * 0.4)) < 3.5) rgb = [20, 15, 15]
       }
       data.set([...rgb, 255], (y * w + x) * 4)
     }
     const r = runPattern({ width: w, height: w, data }, { ...opts, removeBg: false, longSide: 28, sampling: 'dominant' }, palette.colors, new Set())
-    const dark = [...r.recommended.cells].filter((v) => v !== EMPTY && palette.colors[v].code === 'H7').length
+    // 어두운 비즈(밝기 합 < 150) 칸 수
+    const dark = [...r.recommended.cells].filter((v) => v !== EMPTY && palette.colors[v].rgb[0] + palette.colors[v].rgb[1] + palette.colors[v].rgb[2] < 150).length
     expect(dark).toBe(0)
   })
 })
