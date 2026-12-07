@@ -510,7 +510,10 @@ export function normalizeDots(img: RgbaImage, cells: Int32Array, cols: number, r
           if (j >= 0 && dark[j] && lbl[j] < 0) { lbl[j] = hid; st.push(j) }
       }
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1
-      if (Math.max(bw, bh) <= maxLen && area <= 0.5 * Math.max(cell, 3) * Math.hypot(bw, bh) && ids.size + area > 0) {
+      // 가는 선: 평균 굵기(넓이 ÷ 길이)가 반 칸 이하이거나, 길이의 dotHatchThin배 이하(칸이 작아도 빗금은 빗금)
+      const len = Math.hypot(bw, bh)
+      const thin = area <= 0.5 * Math.max(cell, 3) * len || area <= PIXEL_DEFAULTS.dotHatchThin * len * len
+      if (Math.max(bw, bh) <= maxLen && thin && ids.size + area > 0) {
         const pad = Math.max(1, Math.round(0.4 * cell))
         // 둘레의 밝은 픽셀 중 분홍(밝고 붉은 기 a* ≥ dotHatchA, 노랑보다 빨강 쪽)의 비율
         let n = 0, pink = 0
@@ -1188,6 +1191,8 @@ export const PIXEL_DEFAULTS = {
   dotHatchCells: 2.6,
   /** 큰 칸 수로 뽑을 때도 볼 빗금으로 볼 길이(그림 긴 변 대비) */
   dotHatchFrac: 0.05,
+  /** 볼 빗금: 평균 굵기가 길이의 이 배수 이하면 가는 선(칸 크기와 상관없이) */
+  dotHatchThin: 0.35,
   /** 볼 빗금 주변이 이만큼 붉어야(Lab a*) 분홍 볼로 본다 */
   dotHatchA: 12,
   /** 볼 빗금 둘레에서 분홍 픽셀이 이 비율 이상이면 볼로 본다 */
