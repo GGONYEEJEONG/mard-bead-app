@@ -26,6 +26,12 @@ export const THIN_LINE = {
   mouthTurn: 0.25,
   /** 도안 긴 변이 이 칸 수 이상이면 볼 빗금을 1칸 선으로 남긴다 */
   hatchKeep: 40,
+  /** 두 볼 빗금 무리 사이가 이 칸 수 이상 떨어져야 왼쪽·오른쪽 볼로 본다 */
+  cheekGap: 4,
+  /** 두 볼 빗금 높이 차가 이 칸 수 이하일 때만 같게 맞춘다 */
+  cheekRows: 2,
+  /** 볼 자리(분홍 칸)를 빗금 둘레 이 칸 수까지 찾는다 */
+  cheekReach: 4,
   /** 이 칸 수 이상 긴 선은 적어도 2칸 */
   twoCells: 1.5,
   /** 좌우 짝: 크기 차가 이 비율 이하 */
@@ -121,7 +127,7 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
   }
   const isDarkCell = (v: number) => v !== EMPTY && rgbToLab(unpackRgb(v))[0] < darkL + PIXEL_DEFAULTS.dotEdgeL
   const out = cells.slice()
-  interface Item { cid: number; px: number[]; x0: number; y0: number; x1: number; y1: number; own: number[]; pick: Set<number>; color: number; free?: boolean }
+  interface Item { cid: number; px: number[]; x0: number; y0: number; x1: number; y1: number; own: number[]; pick: Set<number>; color: number; free?: boolean; hatch?: boolean }
   const items: Item[] = []
   const label = new Int32Array(w * h).fill(-1)
   const st: number[] = []
@@ -309,7 +315,7 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       for (const [k, n] of cover) if (k !== a && near8(a, k) && n > bn) { bn = n; best = k }
       if (best >= 0) pick.add(best)
     }
-    items.push({ cid, px, x0, y0, x1, y1, own, pick, color })
+    items.push({ cid, px, x0, y0, x1, y1, own, pick, color, hatch })
   }
   // 좌우 짝(두 감은 눈·두 눈썹처럼 크기·높이가 비슷하고 거울·같은 모양)은 칸이 더 많은 쪽 모양을 그대로(거울이면 뒤집어) 써서 길이를 맞춘다
   const shape = (t: Item, flip: boolean) => {
@@ -400,6 +406,64 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       }
     }
     for (const k of add) it.pick.add(k)
+  }
+  // 두 볼 빗금을 똑같이: 원본은 두 볼에 같은 빗금을 그렸는데, 칸 경계에 걸리는 자리가 달라 한쪽만 끊기거나 짧아진다.
+  // (모서리 잇기 뒤에 해서 이은 칸까지 똑같이) 빗금을 왼쪽·오른쪽 볼로 나눠, 칸을 더 많이 살린 쪽 무늬를 다른 볼 자리로 그대로 옮겨 쓴다
+  {
+    const hs = items.filter((it) => it.hatch && it.pick.size)
+    const cxOf = (it: Item) => (it.x0 + it.x1 + 1) / 2, cyOf = (it: Item) => (it.y0 + it.y1 + 1) / 2
+    if (hs.length >= 2) {
+      hs.sort((a, b) => cxOf(a) - cxOf(b))
+      let gi = -1, gap = 0
+      for (let k = 1; k < hs.length; k++) { const g = cxOf(hs[k]) - cxOf(hs[k - 1]); if (g > gap) { gap = g; gi = k } }
+      const L = hs.slice(0, gi), R = hs.slice(gi)
+      const mean = (g: Item[], f: (it: Item) => number) => g.reduce((t, it) => t + f(it), 0) / g.length
+      if (gi > 0 && gap >= THIN_LINE.cheekGap * cell && Math.abs(L.length - R.length) <= 1
+        && Math.abs(mean(L, cyOf) - mean(R, cyOf)) <= THIN_LINE.cheekRows * ch) {
+        const cellsOf = (g: Item[]) => { const u = new Set<number>(); for (const it of g) for (const k of it.pick) u.add(k); return u }
+        const [ref, oth] = cellsOf(L).size >= cellsOf(R).size ? [L, R] : [R, L]
+        // 자리 맞춤은 빗금이 아니라 분홍 볼(칸) 가운데 기준: 빗금 하나가 빠진 쪽도 볼 자리는 같다
+        const pinkC = (k: number) => {
+          const v = out[k]
+          if (v === EMPTY) return false
+          const lab = rgbToLab([(v >> 16) & 255, (v >> 8) & 255, v & 255])
+          return lab[0] >= 60 && lab[1] >= PIXEL_DEFAULTS.dotHatchA && lab[1] >= lab[2]
+        }
+        const cheekCenter = (g: Item[]) => {
+          const seed = new Set<number>()
+          for (const it of g) for (const k of it.own) seed.add(k)
+          for (const it of g) for (const k of it.pick) seed.add(k)
+          const r0 = Math.min(...[...seed].map((k) => Math.floor(k / cols))) - THIN_LINE.cheekReach, r1 = Math.max(...[...seed].map((k) => Math.floor(k / cols))) + THIN_LINE.cheekReach
+          const c0 = Math.min(...[...seed].map((k) => k % cols)) - THIN_LINE.cheekReach, c1 = Math.max(...[...seed].map((k) => k % cols)) + THIN_LINE.cheekReach
+          const area = [...seed]
+          const seen = new Set(area)
+          for (let q = 0; q < area.length; q++) {
+            const k = area[q], r = Math.floor(k / cols), c = k % cols
+            for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const rr = r + a, cc = c + b, j = rr * cols + cc
+              if (rr < r0 || rr > r1 || cc < c0 || cc > c1 || rr < 0 || cc < 0 || rr >= rows || cc >= cols || seen.has(j) || !pinkC(j)) continue
+              seen.add(j); area.push(j)
+            }
+          }
+          const rs = area.map((k) => Math.floor(k / cols)), cs = area.map((k) => k % cols)
+          return [(Math.min(...rs) + Math.max(...rs)) / 2, (Math.min(...cs) + Math.max(...cs)) / 2]
+        }
+        const [rr0, rc0] = cheekCenter(ref), [or0, oc0] = cheekCenter(oth)
+        const dr = Math.round(or0 - rr0), dc = Math.round(oc0 - rc0)
+        const moved = new Set<number>()
+        let ok = true
+        for (const k of cellsOf(ref)) {
+          const r = Math.floor(k / cols) + dr, c = (k % cols) + dc
+          if (r < 0 || c < 0 || r >= rows || c >= cols) { ok = false; break }
+          moved.add(r * cols + c)
+        }
+        if (ok) {
+          for (const it of oth) it.pick = new Set()
+          oth[0].pick = moved
+          oth[0].color = ref[0].color
+        }
+      }
+    }
   }
   // 눈·코·입 나누기: 눈(점) 두 개가 있으면 그 사이 아래의 선은 입, 위의 선은 눈썹으로 본다.
   // 입·눈썹이 눈과 변으로 맞닿으면 띄운다(붙으면 눈과 입이 한 덩어리로 보인다): 먼저 눈에서 먼 쪽으로 1칸 옮기고, 안 되면 닿는 칸만 뺀다
