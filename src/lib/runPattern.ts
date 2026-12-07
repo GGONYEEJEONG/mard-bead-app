@@ -2,6 +2,7 @@
  * 사진 한 장 → '내 색 도안'과 '추천 색 도안'을 한 번에 만든다. Worker와 테스트에서 같이 쓴다.
  * 결과의 색은 전체 팔레트(colors) 위치로 맞춰 돌려준다.
  */
+import { snapSoftEdges } from './softEdges'
 import { redrawThinLines } from './thinLines'
 import { applyStyle } from './style'
 import type { EyeBox } from './pattern'
@@ -105,6 +106,8 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   }
   // 화면 캡처 가장자리의 얇은 테두리 선은 그림이 아니다
   let src = stripBorderLines(img)
+  // 흐린 그림: 선과 바탕 사이 회색 띠를 양쪽 색으로 되돌린다(그림 방식만)
+  if (opts.sampling === 'dominant') src = snapSoftEdges(src)
   let removed = 0
   if (opts.removeBg) {
     const r = removeBackground(src, opts.bgTolerance)
