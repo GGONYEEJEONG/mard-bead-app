@@ -78,4 +78,22 @@ describe('눈 반짝임 지키기', () => {
     expect(kept.cells[6]).toBe(0)
     expect(kept.cells.filter((v) => v !== EMPTY).length).toBe(25)
   })
+  it('키링 입은 ω 특징(올라간 양끝·가운데 볼록·꼬리)을 살려 다시 그린다', () => {
+    const img = lineImage(100, 90, [[[27, 45], [37, 58], [50, 46], [63, 58], [73, 45]], [[37, 58], [37, 75]]], 4)
+    const eyes = [{ r0: 2, c0: 1, s: 2 }, { r0: 2, c0: 7, s: 2 }]
+    const after = redrawThinLines(img, coarse(img, 10, 9), 10, 9, 30, undefined, { eyes, redrawMouth: true })
+    const top = (c: number) => { for (let r = 0; r < 9; r++) if (after[r * 10 + c] === K) return r; return -1 }
+    const cs = [...Array(10).keys()].filter((c) => top(c) >= 0)
+    const L = cs[0], R = cs[cs.length - 1]
+    const mid = cs.filter((c) => c > L && c < R)
+    // 양끝은 옆 칸보다 위
+    expect(top(L)).toBeLessThan(top(L + 1))
+    expect(top(R)).toBeLessThan(top(R - 1))
+    // 가운데에 볼록(골짜기보다 위)한 칸이 있다
+    expect(mid.some((c) => top(c) < Math.max(top(L + 1), top(R - 1)))).toBe(true)
+    // 꼬리: ω 아래 줄보다 더 아래에 칸이 있다
+    let low = 0
+    for (let i = 0; i < after.length; i++) if (after[i] === K) low = Math.max(low, Math.floor(i / 10))
+    expect(low).toBeGreaterThan(top(L + 1))
+  })
 })
