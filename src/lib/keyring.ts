@@ -400,6 +400,10 @@ export interface KeyringResult extends Grid {
   bigPieces: number
   /** 배경이 안 지워져 네모 그대로인지 */
   rectangle: boolean
+  /** 고리 붙이기 전 몸통(사용자가 고리 자리를 직접 고를 때 씀) */
+  body: Grid
+  /** 고리·받침 색 */
+  tabColor: number
 }
 
 /** 키링 마무리 전체. 색이 정해진 격자를 받아 테두리·고리까지 붙인 격자를 돌려준다. */
@@ -412,6 +416,7 @@ export function finishKeyring(input: Grid, palette: readonly LabColor[], opts: K
   g = thickenThin(g, tabColor)
   g = connectPieces(g, tabColor)
   g = cropToContent(g)
+  const body: Grid = { cells: g.cells, cols: g.cols, rows: g.rows }
   let hole: KeyringResult['hole'] = null
   if (opts.hook && g.cols >= 3) {
     g = pad(g, 2, 1, 0, 1)
@@ -429,7 +434,7 @@ export function finishKeyring(input: Grid, palette: readonly LabColor[], opts: K
     if (hole) hole = { row: hole.row - cropped.offRow, col: hole.col - cropped.offCol }
     g = cropped
   }
-  return { cells: g.cells, cols: g.cols, rows: g.rows, hole, bigPieces, rectangle }
+  return { cells: g.cells, cols: g.cols, rows: g.rows, hole, bigPieces, rectangle, body, tabColor }
 }
 
 function majorityColor(g: Grid): number {
@@ -438,4 +443,104 @@ function majorityColor(g: Grid): number {
   let best = 0, most = -1
   for (const [k, n] of tally) if (n > most) { most = n; best = k }
   return best
+}
+
+// ───────────────────────── 고리 자리 직접 고르기 ─────────────────────────
+
+export interface ManualHole extends Grid {
+  /** 구멍 자리(결과 격자 기준) */
+  hole: { row: number; col: number } | null
+  /** 결과 격자가 입력 격자에서 얼마나 밀렸는지: 입력 (r, c) = 결과 (r - offRow, c - offCol) */
+  offRow: number
+  offCol: number
+  /** 구멍 둘레가 눈·입 같은 얼굴 안쪽 어두운 칸에 닿음 */
+  face: boolean
+  /** 몸통에서 너무 멀어 붙일 수 없음(격자는 그대로) */
+  tooFar: boolean
+}
+
+/** 바깥과 닿지 않는 어두운 덩어리(눈·입·눈썹)에 든 칸 */
+function featureCells(g: Grid, isDark: (v: number) => boolean): Uint8Array {
+  const outside = outsideMask(g)
+  const feat = new Uint8Array(g.cells.length)
+  for (const comp of components(g, (v) => v !== EMPTY && isDark(v))) {
+    let edge = false
+    for (const k of comp) {
+      const r = Math.floor(k / g.cols), c = k % g.cols
+      for (const [dr, dc] of N8) {
+        const rr = r + dr, cc = c + dc
+        if (rr < 0 || cc < 0 || rr >= g.rows || cc >= g.cols || outside[rr * g.cols + cc]) { edge = true; break }
+      }
+      if (edge) break
+    }
+    if (!edge) for (const k of comp) feat[k] = 1
+  }
+  return feat
+}
+
+/**
+ * 사용자가 고른 칸(row, col: 입력 격자 기준, 격자 밖이어도 됨)에 고리 구멍을 낸다.
+ * - 그림 안쪽(또는 안쪽 빈칸): 그 칸을 빈칸으로, 둘레 8칸 중 빈칸은 color로 채워 구멍을 감싼다.
+ * - 그림 바깥: 그 칸을 가운데로 3×3 탭을 붙이고, 몸통 쪽으로 받침(최대 maxSupport칸)을 3칸 폭으로 덧대 잇는다.
+ */
+export function placeHoleAt(input: Grid, row: number, col: number, color: number, isDark: (v: number) => boolean): ManualHole {
+  const P = 3 + KEYRING.maxSupport
+  const g0 = pad(input, P)
+  const g: Grid = { ...g0, cells: new Int16Array(g0.cells) }
+  const r = row + P, c = col + P
+  const fail = (): ManualHole => ({ ...input, cells: new Int16Array(input.cells), hole: null, offRow: 0, offCol: 0, face: false, tooFar: true })
+  if (r < 1 || c < 1 || r >= g.rows - 1 || c >= g.cols - 1) return fail()
+  const outside = outsideMask(g0)
+  const feat = featureCells(g0, isDark)
+  const idx = (rr: number, cc: number) => rr * g.cols + cc
+  let face = false
+  const ring = N8.map(([dr, dc]) => [r + dr, c + dc] as [number, number])
+  if (!outside[idx(r, c)]) {
+    // 안쪽: 구멍 + 둘레
+    if (feat[idx(r, c)]) face = true
+    g.cells[idx(r, c)] = EMPTY
+    for (const [rr, cc] of ring) {
+      if (feat[idx(rr, cc)]) face = true
+      if (g.cells[idx(rr, cc)] === EMPTY) g.cells[idx(rr, cc)] = color
+    }
+  } else {
+    // 바깥: 가장 가까운 몸통 칸 쪽으로 잇는다
+    let best = Infinity, br = 0, bc = 0
+    for (let k = 0; k < g0.cells.length; k++) {
+      if (g0.cells[k] === EMPTY) continue
+      const kr = Math.floor(k / g.cols), kc = k % g.cols
+      const d = Math.max(Math.abs(kr - r), Math.abs(kc - c))
+      if (d < best) { best = d; br = kr; bc = kc }
+    }
+    // 탭 둘레(거리 1) 바로 바깥부터 몸통까지 빈칸 수 = best - 2
+    if (!Number.isFinite(best) || best - 2 > KEYRING.maxSupport) return fail()
+    for (const [rr, cc] of ring) {
+      if (feat[idx(rr, cc)]) face = true
+      if (g.cells[idx(rr, cc)] === EMPTY) g.cells[idx(rr, cc)] = color
+    }
+    g.cells[idx(r, c)] = EMPTY
+    // 받침: 몸통 쪽 큰 방향으로 탭 폭(3칸) 띠를 몸통에 닿을 때까지
+    const vertical = Math.abs(br - r) >= Math.abs(bc - c)
+    const dir = vertical ? Math.sign(br - r) : Math.sign(bc - c)
+    for (let o = -1; o <= 1; o++) {
+      for (let step = 2; step <= 2 + KEYRING.maxSupport; step++) {
+        const rr = vertical ? r + dir * step : r + o
+        const cc = vertical ? c + o : c + dir * step
+        if (rr < 0 || cc < 0 || rr >= g.rows || cc >= g.cols) break
+        if (g0.cells[idx(rr, cc)] !== EMPTY) break
+        g.cells[idx(rr, cc)] = color
+      }
+    }
+  }
+  // 새로 채운 칸과 그림이 대각선으로만 닿는 곳을 잇는다(구멍 자리는 건드리지 않게 잠시 채워 둠)
+  g.cells[idx(r, c)] = color
+  const b = bridgeDiagonals(g, color)
+  b.cells[idx(r, c)] = EMPTY
+  const cr = cropToContent(b)
+  return {
+    cells: cr.cells, cols: cr.cols, rows: cr.rows,
+    hole: { row: r - cr.offRow, col: c - cr.offCol },
+    offRow: cr.offRow - P, offCol: cr.offCol - P,
+    face, tooFar: false,
+  }
 }

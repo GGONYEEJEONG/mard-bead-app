@@ -41,6 +41,9 @@ export interface PatternData {
   rows: number
   /** 키링 고리 빈칸 자리 */
   hole?: { row: number; col: number } | null
+  /** 키링: 고리 붙이기 전 몸통(전체 팔레트 위치)과 고리 색 — 고리 자리를 직접 고를 때 */
+  body?: { cells: Int16Array; cols: number; rows: number }
+  tabColor?: number
   /** 칸마다 전체 팔레트 위치(EMPTY=빈칸) */
   cells: Int16Array
   /** 전체 팔레트 위치별 개수 */
@@ -170,6 +173,10 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
     counts.forEach((n) => { total += n })
     const out = toGlobal(map, { cols: k.cols, rows: k.rows, cells: k.cells, counts, total, cleaned: res.cleaned, lone: [] })
     out.hole = k.hole
+    const bc = new Int16Array(k.body.cells.length)
+    for (let i = 0; i < bc.length; i++) bc[i] = k.body.cells[i] === EMPTY ? EMPTY : map[k.body.cells[i]]
+    out.body = { cells: bc, cols: k.body.cols, rows: k.body.rows }
+    out.tabColor = map[k.tabColor]
     return out
   }
 

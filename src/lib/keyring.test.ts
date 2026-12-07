@@ -13,6 +13,7 @@ import {
   pad,
   pieces,
   placeHook,
+  placeHoleAt,
   reinforceSilhouette,
   thickenThin,
   thinCells,
@@ -307,3 +308,59 @@ describe('키링 마무리 전체', () => {
     expect(b.hole!.col - a.hole!.col).toBe(2)
   })
 })
+
+describe('고리 자리 직접 고르기', () => {
+  const body = () => grid(
+    '0000000',
+    '0222220',
+    '0222220',
+    '0223220',
+    '0222220',
+    '0222220',
+    '0000000',
+  )
+  const dark = (v: number) => v === 0 || v === 3
+  const ringFull = (g: Grid, r: number, c: number) => {
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue
+      if (g.cells[(r + dr) * g.cols + c + dc] === EMPTY) return false
+    }
+    return true
+  }
+  it('그림 안쪽 칸: 그 칸만 빈칸, 둘레 8칸은 그대로 차 있다', () => {
+    const r = placeHoleAt(body(), 1, 1, 0, dark)
+    expect(r.tooFar).toBe(false)
+    expect(r.cells[r.hole!.row * r.cols + r.hole!.col]).toBe(EMPTY)
+    expect(ringFull(r, r.hole!.row, r.hole!.col)).toBe(true)
+    expect([r.cols, r.rows]).toEqual([7, 7])
+    expect(r.face).toBe(false)
+  })
+  it('테두리 위 칸: 바깥에 한 줄을 덧대 구멍 둘레를 채운다', () => {
+    const r = placeHoleAt(body(), 0, 3, 0, dark)
+    expect(r.rows).toBe(8)
+    expect(r.offRow).toBe(-1)
+    expect(r.cells[r.hole!.row * r.cols + r.hole!.col]).toBe(EMPTY)
+    expect(ringFull(r, r.hole!.row, r.hole!.col)).toBe(true)
+    expect(pieces(r)).toHaveLength(1)
+  })
+  it('그림 바깥 칸: 3×3 탭을 붙이고 받침으로 몸통에 3칸 폭으로 잇는다', () => {
+    const r = placeHoleAt(body(), -3, 3, 0, dark)
+    expect(r.tooFar).toBe(false)
+    expect(r.cells[r.hole!.row * r.cols + r.hole!.col]).toBe(EMPTY)
+    expect(ringFull(r, r.hole!.row, r.hole!.col)).toBe(true)
+    expect(pieces(r)).toHaveLength(1)
+    // 탭 아랫줄과 몸통 사이 3칸이 모두 차 있다
+    const top = -r.offRow // 입력 0번 줄의 결과 위치
+    for (let c = 2; c <= 4; c++) expect(r.cells[(top - 1) * r.cols + c - r.offCol]).not.toBe(EMPTY)
+  })
+  it('몸통에서 너무 멀면 붙이지 않는다', () => {
+    const r = placeHoleAt(body(), -12, 3, 0, dark)
+    expect(r.tooFar).toBe(true)
+    expect(r.hole).toBeNull()
+  })
+  it('구멍 둘레가 눈(바깥과 안 닿는 어두운 칸)에 닿으면 알려 준다', () => {
+    expect(placeHoleAt(body(), 2, 3, 0, dark).face).toBe(true)
+    expect(placeHoleAt(body(), 1, 1, 0, dark).face).toBe(false)
+  })
+})
+
