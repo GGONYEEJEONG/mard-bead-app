@@ -52,6 +52,14 @@ const BG_GAP_MAX = 4
 const BG_LEAK_FRAC = 0.03
 /** 배경색 후보가 둘일 때 서로 이 거리(ΔE2000) 안이어야(체크무늬처럼) 배경으로 본다 */
 const BG_SEED_PAIR_DE = 15
+/** 가장자리 픽셀의 이 백분위 거리로 바탕이 얼마나 고른지 잰다 */
+const BG_STRICT_PCT = 0.9
+/** 엄격한 바탕 기준의 최소값(ΔE2000) */
+const BG_STRICT_MIN = 3
+/** 엄격한 기준은 사용자가 정한 허용 범위의 이 비율 이상(범위를 넓히면 같이 넓어지게) */
+const BG_STRICT_SHARE = 0.3
+/** 원래 기준으로 더 지우는 깊이(이미지 긴 변 대비) */
+const BG_LOOSE_DEPTH = 0.008
 
 export function removeBackground(img: RgbaImage, tolerance: number): { image: RgbaImage; removed: number } {
   const { width: w, height: h } = img
@@ -92,20 +100,31 @@ export function removeBackground(img: RgbaImage, tolerance: number): { image: Rg
       bgLabs.push(rgbToLab([sr / cnt, sg / cnt, sb / cnt]))
     }
   }
-  const near = new Map<number, boolean>()
-  const passable = (i: number): boolean => {
+  const near = new Map<number, number>()
+  /** 배경색까지 거리(ΔE2000). 투명은 0, 배경색이 없으면 무한 */
+  const bgDist = (i: number): number => {
     const p = i * 4
-    if (src[p + 3] < OPAQUE_ALPHA) return true
-    if (!bgLabs.length) return false
+    if (src[p + 3] < OPAQUE_ALPHA) return 0
+    if (!bgLabs.length) return Infinity
     const key = (src[p] << 16) | (src[p + 1] << 8) | src[p + 2]
     let v = near.get(key)
     if (v === undefined) {
       const lab = rgbToLab([src[p], src[p + 1], src[p + 2]])
-      v = bgLabs.some((b) => deltaE2000(b, lab) <= tolerance)
+      v = Math.min(...bgLabs.map((b) => deltaE2000(b, lab)))
       near.set(key, v)
     }
     return v
   }
+  // 바탕이 고른 색(제품 사진의 새하얀 바탕 등)이면 엄격한 기준으로 바탕을 찾고,
+  // 원래 기준은 바탕 둘레 몇 픽셀(번진 가장자리)에만 쓴다: 흰 대파처럼 바탕과 비슷한 밝은 물체가 통째로 지워지지 않게
+  const edgeD: number[] = []
+  const addD = (i: number) => { if (src[i * 4 + 3] >= OPAQUE_ALPHA) edgeD.push(bgDist(i)) }
+  for (let x = 0; x < w; x++) { addD(x); if (h > 1) addD((h - 1) * w + x) }
+  for (let y = 1; y < h - 1; y++) { addD(y * w); if (w > 1) addD(y * w + w - 1) }
+  edgeD.sort((a, b) => a - b)
+  const spread = edgeD.length ? edgeD[Math.floor(edgeD.length * BG_STRICT_PCT)] : 0
+  const strict = Math.min(tolerance, Math.max(BG_STRICT_MIN, tolerance * BG_STRICT_SHARE, spread * 1.5 + 1))
+  const passable = (i: number): boolean => bgDist(i) <= strict
   // 장면 그림(가장자리에 주된 배경색이 셋 이상이거나 가장자리를 다 못 덮음)은 배경을 지우지 않는다:
   // 풀밭·하늘처럼 여러 색 배경은 그림 속 비슷한 색까지 같이 지워진다
   if (cnt) {
@@ -180,6 +199,27 @@ export function removeBackground(img: RgbaImage, tolerance: number): { image: Rg
   let np = 0, ng = 0
   for (let i = 0; i < n; i++) { np += plain[i]; ng += gone[i] }
   const use = np - ng > BG_LEAK_FRAC * n ? gone : plain
+  if (strict < tolerance) {
+    // 번진 가장자리: 지운 곳에서 원래 기준 안의 픽셀로 몇 걸음만 넓힌다
+    const depth = Math.max(2, Math.round(Math.max(w, h) * BG_LOOSE_DEPTH))
+    let fr: number[] = []
+    for (let i = 0; i < n; i++) if (use[i]) fr.push(i)
+    for (let step = 0; step < depth && fr.length; step++) {
+      const next: number[] = []
+      for (const i of fr) {
+        const x = i % w
+        const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < n - w ? i + w : -1]
+        for (const j of nb) {
+          if (j < 0 || use[j] || bgDist(j) > tolerance) continue
+          use[j] = 1
+          // 엄격한 기준의 바탕색이면 걸음을 쓰지 않는다(넓힌 곳 너머의 바탕도 이어서 지움)
+          if (passable(j) && (use !== gone || !block[j])) fr.push(j)
+          else next.push(j)
+        }
+      }
+      fr = next
+    }
+  }
   for (let i = 0; i < n; i++) if (use[i]) { if (out[i * 4 + 3] >= OPAQUE_ALPHA) removed++; out[i * 4 + 3] = 0 }
   return { image: { width: w, height: h, data: out }, removed }
 }
