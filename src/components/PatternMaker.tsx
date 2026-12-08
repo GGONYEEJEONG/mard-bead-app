@@ -115,7 +115,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [removeRim, setRemoveRim] = useState(true)
   const [bgTol, setBgTol] = useState<number>(SETTINGS.bgTolerance.default)
   const [sampling, setSampling] = useState<PatternOptions['sampling']>('dominant')
-  const [shadow, setShadow] = useState<NonNullable<PatternOptions['shadow']>>('soft')
+  const [shadow, setShadow] = useState<NonNullable<PatternOptions['shadow']>>('remove')
   const [fillBoard, setFillBoard] = useState(false)
   const [boardCells, setBoardCells] = useState<number>(readBoardCells)
   const [busy, setBusy] = useState(false)

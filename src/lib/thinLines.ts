@@ -32,6 +32,12 @@ export const THIN_LINE = {
   cheekRows: 2,
   /** 볼 자리(분홍 칸)를 빗금 둘레 이 칸 수까지 찾는다 */
   cheekReach: 4,
+  /** 칸 줄이기에서 사라진 선은 이 칸 수 이상 길 때만 다시 그린다 */
+  lostMin: 1.2,
+  /** 볼 빗금 옆 이 칸 수 안의 선은 같은 빗금 무리 */
+  hatchNear: 1.5,
+  /** 그 선 길이가 빗금 길이의 이 배수 이하일 때만 */
+  hatchLike: 1.5,
   /** 이 칸 수 이상 긴 선은 적어도 2칸 */
   twoCells: 1.5,
   /** 좌우 짝: 크기 차가 이 비율 이하 */
@@ -131,14 +137,33 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
   const items: Item[] = []
   /** 볼 빗금 하나하나(원본 기준 가운데·길이 칸 수) */
   const marks: Array<{ cx: number; cy: number; len: number; own: number[] }> = []
+  /** 볼 빗금으로 본 선(남기든 지우든)의 원본 네모 */
+  const hatchBox: Array<{ x0: number; y0: number; x1: number; y1: number; len: number }> = []
   const label = new Int32Array(w * h).fill(-1)
   const st: number[] = []
   let id = 0
-  for (let s0 = 0; s0 < w * h; s0++) {
-    if (dark[s0] !== 1 || label[s0] >= 0) continue
+  // 그림 전체의 선 색(가장 많은 아주 어두운 픽셀 색): 흐리게 그려진 선을 다시 그릴 때 쓴다
+  let inkColor = -1
+  /** 1단계에서 너무 짧아 버린 진한 조각 */
+  const tiny = new Set<number>()
+  {
+    const hist = new Map<number, number>()
+    let bn = 0
+    for (let i = 0; i < w * h; i++) if (dark[i] === 1) {
+      const v = (data[i * 4] << 16) | (data[i * 4 + 1] << 8) | data[i * 4 + 2]
+      const n = (hist.get(v) ?? 0) + 1
+      hist.set(v, n)
+      if (n > bn) { bn = n; inkColor = v }
+    }
+  }
+  // 1단계: 아주 어두운 픽셀(선)로 이어진 덩어리. 2단계: 선 가장자리 정도로만 어두운 픽셀만으로 된 따로 떨어진 덩어리
+  // (칸보다 가늘어 흐리게 그려진 움직임 선 한 줄 등. 진한 선에 붙은 번짐은 빼고)
+  for (const phase of [1, 2] as const) for (let s0 = 0; s0 < w * h; s0++) {
+    if (dark[s0] !== phase || label[s0] >= 0) continue
     // 8방향으로 이어진 선 덩어리
     const px: number[] = []
     let x0 = w, y0 = h, x1 = -1, y1 = -1
+    let touchInk = false
     label[s0] = id
     st.push(s0)
     while (st.length) {
@@ -153,12 +178,32 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
         const xx = x + dx, yy = y + dy
         if ((!dx && !dy) || xx < 0 || yy < 0 || xx >= w || yy >= h) continue
         const j = yy * w + xx
-        if (dark[j] === 1 && label[j] < 0) { label[j] = id; st.push(j) }
+        if (phase === 1) {
+          if (dark[j] === 1 && label[j] < 0) { label[j] = id; st.push(j) }
+          continue
+        }
+        // 2단계: 너무 짧아 버린 진한 조각은 같은 흐린 선의 일부로 넣고, 그 밖의 진한 선에 닿으면 번짐으로 본다
+        if (dark[j] === 1 && label[j] !== id && !tiny.has(label[j])) touchInk = true
+        if ((dark[j] === 2 && label[j] < 0) || (dark[j] === 1 && tiny.has(label[j]))) { label[j] = id; st.push(j) }
       }
     }
     const cid = id++
+    const faint = phase === 2
+    if (faint && (touchInk || inkColor < 0)) continue
+    if (faint) {
+      // 흐린 선은 그림 바깥(둘레 픽셀 절반 이상이 투명)에 홀로 있는 것만: 움직임 표시 선. 그림 안의 흐린 무늬·질감은 빼고
+      let tr = 0, all = 0
+      for (let y = Math.max(0, y0 - 2); y <= Math.min(h - 1, y1 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(w - 1, x1 + 2); x++) {
+        const k = y * w + x
+        if (label[k] === cid || dark[k]) continue
+        all++
+        if (data[k * 4 + 3] < OPAQUE_ALPHA) tr++
+      }
+      if (!all || tr * 2 < all) continue
+    }
     const bw = x1 - x0 + 1, bh = y1 - y0 + 1
     const longC = Math.max(bw / cw, bh / ch)
+    if (longC < THIN_LINE.minCells && !faint) tiny.add(cid)
     if (longC > THIN_LINE.maxCells || longC < THIN_LINE.minCells) continue
     // 동그랗게 꽉 찬 덩어리는 점(눈)
     // 구멍(반짝임)까지 채운 넓이로 본다: 반짝임 든 눈은 고리 모양이라 픽셀만 세면 선처럼 보인다
@@ -199,6 +244,7 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
         }
       if (n && pink >= PIXEL_DEFAULTS.dotHatchShare * n) {
         // 작은 도안에선 빗금을 지운 채 둔다. 큰 도안(긴 변 hatchKeep칸 이상)은 1칸 대각선 빗금으로 다시 그린다(손도안처럼)
+        hatchBox.push({ x0, y0, x1, y1, len: longC })
         if (Math.max(cols, rows) < THIN_LINE.hatchKeep) continue
         hatch = true
         marks.push({ cx: (x0 + x1 + 1) / 2, cy: (y0 + y1 + 1) / 2, len: longC, own: [] })
@@ -262,7 +308,9 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       if (mine > 0 || (edgeMine > 0 && edge < 0.5 * area)) own.push(ci)
     }
     // 볼 빗금처럼 이미 지워진 선은 다시 그리지 않는다
-    if (!mineCells && !hatch) continue
+    // 칸 줄이기에서 통째로 사라진 짧은 선(나란한 움직임 선의 한 줄 등)도 칸 길이 lostMin 이상이면 다시 그린다(줄 수를 지킨다)
+    const lost = (!mineCells || faint) && !hatch
+    if (lost && longC < THIN_LINE.lostMin) continue
     // 선 색: 지금 이 선 칸들의 최다 색
     const ch0 = new Map<number, number>()
     for (const ci of own) ch0.set(out[ci], (ch0.get(out[ci]) ?? 0) + 1)
@@ -274,6 +322,7 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       color = (Math.round(r / px.length) << 16) | (Math.round(g / px.length) << 8) | Math.round(b / px.length)
     }
     for (const [v, n] of ch0) if (n > cn) { cn = n; color = v }
+    if (faint) color = inkColor
     // 칸 열 가운데 세로줄과 칸 행 가운데 가로줄로 선을 잘라, 선을 가로지르는 짧은 토막(굵기의 runCut배 이하)의
     // 가운데가 든 칸을 고른다. 누운 선은 열마다, 선 선은 행마다 한 칸이라 1칸 굵기 픽셀아트 선이 된다
     const pick = new Set<number>()
@@ -318,7 +367,24 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       for (const [k, n] of cover) if (k !== a && near8(a, k) && n > bn) { bn = n; best = k }
       if (best >= 0) pick.add(best)
     }
-    items.push({ cid, px, x0, y0, x1, y1, own, pick, color, hatch })
+    items.push({ cid, px, x0, y0, x1, y1, own, pick, color, hatch, free: lost || undefined })
+  }
+  // 볼 빗금 무리 바로 옆의 비슷한 짧은 선은 볼 가장자리라 분홍이 덜 잡혔을 뿐 같은 빗금이다(줄 수가 빠지거나 가로로 뭉치지 않게)
+  if (hatchBox.length) {
+    const keep = Math.max(cols, rows) >= THIN_LINE.hatchKeep
+    const maxLen = Math.max(...hatchBox.map((b) => b.len))
+    for (const it of items) {
+      if (it.hatch) continue
+      const len = Math.max((it.x1 - it.x0 + 1) / cw, (it.y1 - it.y0 + 1) / ch)
+      if (len > THIN_LINE.hatchLike * maxLen) continue
+      const cx = (it.x0 + it.x1 + 1) / 2, cy = (it.y0 + it.y1 + 1) / 2
+      const near = hatchBox.some((b) => cx >= b.x0 - THIN_LINE.hatchNear * cell && cx <= b.x1 + THIN_LINE.hatchNear * cell && cy >= b.y0 && cy <= b.y1)
+      if (!near) continue
+      it.pick = new Set()
+      if (!keep) continue
+      it.hatch = true
+      marks.push({ cx, cy, len, own: [] })
+    }
   }
   // 좌우 짝(두 감은 눈·두 눈썹처럼 크기·높이가 비슷하고 거울·같은 모양)은 칸이 더 많은 쪽 모양을 그대로(거울이면 뒤집어) 써서 길이를 맞춘다
   const shape = (t: Item, flip: boolean) => {
@@ -480,22 +546,47 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       }
       const n = Math.max(0, ...cheeks.map((c) => c.count))
       const strokes = new Set<number>()
+      const filled = new Set<number>()
       for (const ck of cheeks) {
         const mid = (ck.c0 + ck.c1) / 2
-        const top = Math.max(0, Math.min(rows - ck.tall, Math.round(ck.rc - ck.tall / 2)))
         const start = Math.round(mid - (n - 1))
-        for (let k = 0; k < n; k++) {
-          const c = start + 2 * k
-          if (c < 0 || c >= cols) continue
-          for (let r = top; r < top + ck.tall; r++) {
-            const j = r * cols + c
-            if (out[j] === EMPTY || eyeCell.has(j) || (!pinkC(j) && darkC(j))) continue
-            strokes.add(j)
+        const cellsAt = (top: number): number[] => {
+          const got: number[] = []
+          for (let k = 0; k < n; k++) {
+            const c = start + 2 * k
+            if (c < 0 || c >= cols) continue
+            for (let r = top; r < top + ck.tall; r++) {
+              const j = r * cols + c
+              // 눈에 변으로 닿는 칸도 빼고 자리를 고른다(나중에 눈과 띄우느라 줄이 밀리지 않게)
+              if (out[j] === EMPTY || eyeCell.has(j) || (!pinkC(j) && darkC(j))) continue
+              if (eyeCell.has(j - cols) || eyeCell.has(j + cols) || (c > 0 && eyeCell.has(j - 1)) || (c < cols - 1 && eyeCell.has(j + 1))) continue
+              got.push(j)
+            }
           }
+          return got
+        }
+        // 눈·선에 걸려 줄 끝이 잘리면 한 줄 위·아래로 옮긴 자리 중 다 그려지는 곳(볼 안)으로
+        const t0 = Math.max(0, Math.min(rows - ck.tall, Math.round(ck.rc - ck.tall / 2)))
+        let best = cellsAt(t0), bt = t0
+        for (const t of [t0 + 1, t0 - 1, t0 + 2]) {
+          // 볼 분홍 자리에서 한 줄까지는 벗어나도 된다(작은 볼에서 눈을 피할 자리)
+          if (t < Math.max(0, ck.r0 - 1) || t + ck.tall - 1 > Math.min(rows - 1, ck.r1 + ck.tall - 1)) continue
+          const got = cellsAt(t)
+          if (got.length > best.length) { best = got; bt = t }
+        }
+        for (const j of best) strokes.add(j)
+        // 줄 사이 칸은 볼 분홍으로(사진의 볼 그늘 등 다른 색이 줄 사이에 끼지 않게)
+        for (let r = bt; r < bt + ck.tall; r++) for (let c = Math.max(0, start); c <= Math.min(cols - 1, start + 2 * (n - 1)); c++) {
+          const j = r * cols + c
+          if (strokes.has(j) || out[j] === EMPTY || eyeCell.has(j) || darkC(j)) continue
+          out[j] = ck.fill
+          filled.add(j)
         }
       }
       const host = hatchItems[0]
       if (host) { host.pick = strokes; host.color = color; host.own = host.own.filter((k) => strokes.has(k) || !pinkC(k)) }
+      // 줄 사이를 분홍으로 채운 칸은 나중에 '안 고른 선 칸 되돌리기'가 다시 칠하지 않게
+      for (const it of items) it.own = it.own.filter((k) => !filled.has(k))
     }
   }
   // 눈·코·입 나누기: 눈(점) 두 개가 있으면 그 사이 아래의 선은 입, 위의 선은 눈썹으로 본다.
@@ -549,7 +640,7 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       it.pick = next
     }
     for (const it of items) {
-      if (![...it.pick].some(nearEye)) continue
+      if (it.hatch || ![...it.pick].some(nearEye)) continue
       const cx = (it.x0 + it.x1 + 1) / 2 / cw, cy = (it.y0 + it.y1 + 1) / 2 / ch
       // 이 선 양옆에 눈이 하나씩 있는지(얼굴 안쪽 선), 눈보다 아래(입)인지 위(눈썹)인지
       const left = eyes.filter((e) => ecx(e) < cx), right = eyes.filter((e) => ecx(e) > cx)
@@ -578,7 +669,10 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       }
     }
   }
-  if ((globalThis as { DBG?: boolean }).DBG) console.log(JSON.stringify(items.map((t) => ({ x0: t.x0, y0: t.y0, own: t.own.map((i) => [Math.floor(i / cols), i % cols]), pick: [...t.pick].map((i) => [Math.floor(i / cols), i % cols]) }))), JSON.stringify(pairs))
+  if ((globalThis as { DBG?: boolean }).DBG) console.log(JSON.stringify(items.map((t) => ({ x0: t.x0, y0: t.y0, color: t.color, hatch: t.hatch, own: t.own.map((i) => [Math.floor(i / cols), i % cols]), pick: [...t.pick].map((i) => [Math.floor(i / cols), i % cols]) }))), JSON.stringify(pairs))
+  const ownAll = new Set<number>()
+  for (const it of items) for (const k of it.own) ownAll.add(k)
+  for (const it of items) for (const k of it.pick) ownAll.add(k)
   for (const it of items) {
     const { own, pick } = it
     // 원래 선 칸 중 안 고른 칸은 선이 아닌 최다 색으로, 고른 칸은 선 색으로
@@ -599,8 +693,18 @@ export function redrawThinLines(img: RgbaImage, cells: Int32Array, cols: number,
       }
       let best = EMPTY, bn = 0
       for (const [v, n] of hist) if (n > bn) { bn = n; best = v }
+      // 그림 바깥(둘레 칸 대부분이 빈칸)의 선 사이 칸은 비운다: 바깥 움직임 선 두 줄 사이가 번진 회색 칸이 되지 않게
+      let nbE = 0, nbN = 0
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const rr = r + dr, cc = c + dc
+        if ((!dr && !dc) || rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue
+        const j = rr * cols + cc
+        if (ownAll.has(j)) continue
+        nbN++
+        if (out[j] === EMPTY) nbE++
+      }
       // 투명한 칸은 비우고, 밝은 픽셀이 하나도 없는 칸(다른 어두운 면)은 그대로 둔다
-      if (op * 2 < tot) out[ci] = EMPTY
+      if (op * 2 < tot || (nbN >= 3 && nbE * 2 > nbN)) out[ci] = EMPTY
       else if (best !== EMPTY) out[ci] = best
     }
   }
