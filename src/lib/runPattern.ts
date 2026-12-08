@@ -5,6 +5,7 @@
 import { snapSoftEdges } from './softEdges'
 import { redrawThinLines } from './thinLines'
 import { applyStyle } from './style'
+import { softenShadows } from './shadows'
 import type { EyeBox } from './pattern'
 import { deltaE2000, toLabPalette, type LabColor, type Rgb } from './color'
 import { finishKeyring } from './keyring'
@@ -166,7 +167,17 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
   /** 한 팔레트로 도안 만들기(키링이면 마무리까지) */
   const make = (map: number[]): PatternData => {
     const pal = map.map((i) => full[i])
-    let res = buildPattern(cells, cols, rows, pal, opts, shine)
+    /** 도안 만들기 + 그림자 정리 */
+    const build = (o: PatternOptions) => {
+      const r = buildPattern(cells, cols, rows, pal, o, shine)
+      if (!o.shadow || o.shadow === 'keep') return r
+      const s = softenShadows(r.cells, cols, rows, pal, o.shadow, o.maxColors)
+      const counts = countColors(s, pal.length)
+      let total = 0
+      counts.forEach((k) => { total += k })
+      return { ...r, cells: s, counts, total, lone: findLoneCells(s, cols, rows) }
+    }
+    let res = build(opts)
     const codesAll = map.map((i) => fullCodes[i])
     if (opts.style && (opts.style.outline || opts.style.shade)) {
       const outline = opts.style.outline ? borderIndex(pal, codesAll, opts.style.outline, full, fullCodes) : -1
@@ -183,7 +194,7 @@ export function runPattern(img: RgbaImage, opts: PatternOptions, colors: readonl
     if (border >= 0 && opts.maxColors > 0 && !res.counts[border]) {
       let used = 0
       res.counts.forEach((n) => { if (n) used++ })
-      if (used >= opts.maxColors) res = buildPattern(cells, cols, rows, pal, { ...opts, maxColors: opts.maxColors - 1 }, shine)
+      if (used >= opts.maxColors) res = build({ ...opts, maxColors: opts.maxColors - 1 })
     }
     const k = finishKeyring({ cells: res.cells, cols, rows }, pal, { border, hook: kr.hook, hookShift: kr.hookShift })
     bigPieces = Math.max(bigPieces ?? 0, k.bigPieces)

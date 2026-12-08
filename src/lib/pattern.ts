@@ -1547,6 +1547,8 @@ export interface PatternOptions {
   /** 키링 모드: 있으면 longSide는 테두리·고리까지 포함한 전체 긴 변. 판 맞춤·그림에 맞춤은 쓰지 않는다 */
   /** 스타일: 윤곽선 색 번호(null = 원본대로), 윤곽 안쪽 그림자 */
   style?: { outline: string | null; shade: boolean }
+  /** 그림자 정리: 그대로 / 연하게 / 없애기(없으면 그대로) */
+  shadow?: 'keep' | 'soft' | 'remove'
   keyring?: {
     /** 테두리 색 번호(없으면 테두리 없음) */
     border: string | null

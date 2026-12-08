@@ -86,6 +86,10 @@ const outlineChoices = ([['H7', '검정'], ['H16', '아주 짙은 검정'], ['H6
   .map(([code, label]) => ({ c: palette.colors.find((x) => x.code === code), label }))
   .filter((o): o is { c: NonNullable<typeof o.c>; label: (typeof o)['label'] } => !!o.c)
 
+
+/** 그림자 정리 선택지: 사진의 그늘을 그대로 / 연하게 / 없애기 */
+const SHADOW_CHOICES: ReadonlyArray<[NonNullable<PatternOptions['shadow']>, string]> = [['keep', '그대로'], ['soft', '연하게'], ['remove', '없애기']]
+
 export function PatternMaker({ active }: { active: boolean }) {
   const [owned, setOwned] = useState<Set<string>>(readOwned)
   const [source, setSource] = useState<Source | null>(null)
@@ -111,6 +115,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   const [removeRim, setRemoveRim] = useState(true)
   const [bgTol, setBgTol] = useState<number>(SETTINGS.bgTolerance.default)
   const [sampling, setSampling] = useState<PatternOptions['sampling']>('dominant')
+  const [shadow, setShadow] = useState<NonNullable<PatternOptions['shadow']>>('soft')
   const [fillBoard, setFillBoard] = useState(false)
   const [boardCells, setBoardCells] = useState<number>(readBoardCells)
   const [busy, setBusy] = useState(false)
@@ -214,7 +219,7 @@ export function PatternMaker({ active }: { active: boolean }) {
   /** 도안에 영향을 주는 설정 전부. 바뀌면(이미 한 번 만든 뒤라면) 바로 다시 만든다 */
   const settingsKey = JSON.stringify([
     crop, purpose, keyring ? [keyLong, border, borderCode, hook] : [longSide, sizeKey, boardCells, fillBoard],
-    maxColors, cleanLone, removeBg, removeRim, bgTol, sampling, outlineCode, shade,
+    maxColors, cleanLone, removeBg, removeRim, bgTol, sampling, outlineCode, shade, shadow,
   ])
   const busyRef = useRef(false)
   const againRef = useRef(false)
@@ -231,11 +236,11 @@ export function PatternMaker({ active }: { active: boolean }) {
       const pixels = cropPixels(source.canvas, crop)
       const options: PatternOptions = keyring
         ? {
-            longSide: keyLong, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim,
+            longSide: keyLong, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, shadow, removeRim,
             keyring: { border: border ? borderCode : null, hook, hookShift: 0 },
             style: { outline: outlineCode || null, shade },
           }
-        : { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0, fillBoard, autoFit: sizeKey === 'fit', style: { outline: outlineCode || null, shade } }
+        : { longSide, maxColors, cleanLone, removeBg, bgTolerance: bgTol, sampling, shadow, removeRim, boardFit: sizeKey === 'board' ? boardCells : 0, fillBoard, autoFit: sizeKey === 'fit', style: { outline: outlineCode || null, shade } }
       const ownedNow = readOwned()
       setOwned(ownedNow)
       const result = await makePattern(pixels, options, [...ownedNow])
@@ -590,6 +595,16 @@ export function PatternMaker({ active }: { active: boolean }) {
               {SETTINGS.maxColorChoices.map((n) => (
                 <button key={n} type="button" className={maxColors === n ? 'tab is-active' : 'tab'} aria-pressed={maxColors === n} onClick={() => setMaxColors(n)}>
                   {n === 0 ? '자동' : n}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field-row">
+            <span>그림자</span>
+            <div className="choice">
+              {SHADOW_CHOICES.map(([v, label]) => (
+                <button key={v} type="button" className={shadow === v ? 'tab is-active' : 'tab'} aria-pressed={shadow === v} onClick={() => setShadow(v)}>
+                  {label}
                 </button>
               ))}
             </div>
